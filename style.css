@@ -548,9 +548,8 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 
 /* ---------- Today ---------- */
 .today-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 16px; }
-.today-grid > .tsec { margin: 0; min-width: 0; display: flex; flex-direction: column; }
-.today-grid > .cv-needs { order: -1; }
-.today-grid > .tsec > .tsec-body { flex: 1 1 auto; }
+.today-main, .today-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.today-main > .tsec, .today-side > .tsec { margin: 0; min-width: 0; }
 .cv-head > .tsec-name { margin-right: auto; }
 .cv-head .count { margin-left: 0; }
 .cv-head .cv-state { display: flex; gap: 8px; font-size: var(--fs-quiet); }
@@ -608,7 +607,7 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .note-form.cv-pad { margin: 0; }
 #cv-note .note-form textarea { min-height: 56px; }
 @media (min-width: 1000px) {
-  .today-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+  .today-grid { grid-template-columns: minmax(0, 1fr) clamp(340px, 31%, 500px); gap: 24px; align-items: start; }
 }
 
 /* ---------- Start and plan panels ---------- */
@@ -1175,8 +1174,6 @@ textarea.run-text:read-only { background: transparent; color: var(--muted); }
 
 /* ---------- v46: compact Today ---------- */
 /* The next meeting is always the first card on Today, before anything else that needs you. */
-.today-grid > #cv-next { order: -3; }
-.today-grid > #cv-calls { order: -2; }
 /* A closed task or inbox card on Today is two lines: the title (at most two lines) and one quiet line cut with an ellipsis.
    Opening the card shows everything, as before. The Inbox and Tasks views are unchanged. */
 #cv-tasks .trow.full:not(.is-open) .row-title,
@@ -1206,7 +1203,6 @@ textarea.run-text:read-only { background: transparent; color: var(--muted); }
   #cv-inbox .item-row.full:not(.is-open) .row-acts { flex: 0 1 auto; margin-top: 0; }
 }
 /* Next up runs across the whole width on a wide screen, so it is never stretched to the height of the task list. */
-@media (min-width: 1000px) { .today-grid > #cv-next { grid-column: 1 / -1; } }
 /* ---------- v46: Inbox ---------- */
 /* A closed FYI card in the Inbox is two lines: the title on one line and one quiet line. Cards that need you are unchanged. */
 #list-inbox .item-row.full.is-quiet:not(.is-open) .row-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1312,7 +1308,10 @@ p.spot, li.spot, .cv-plain.spot, .change-text.spot { padding: 2px 4px; margin-le
 #cv-note .note-row #cvnote-task { margin-left: auto; }
 /* On a phone it is the first thing on Today, without its heading and one line tall until you type. */
 @media (max-width: 520px) {
-  .today-grid > #cv-note { order: -4; }
+  .today-main, .today-side { display: contents; }
+  #cv-note { order: -4; }
+  #cv-next { order: -3; }
+  #cv-tasks { order: -2; }
   #cv-note > .tsec-head { display: none; }
   #cv-note .note-form.cv-pad { padding: 10px; }
   #cv-note .note-form textarea { min-height: 44px; height: 44px; }
@@ -1597,3 +1596,39 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .wk-col .wk-task { cursor: grab; }
 .wk-ghost-new { background: var(--surface); outline: 2px dashed var(--accent); }
 .wk-add { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+
+/* ---------- v61: Today in two columns ----------
+   The main column is the day: the next meeting, your plan, how things stand. The narrow column beside it holds the
+   rest. A key date that is due tomorrow, due today or overdue is a bar above both, one bar per date.
+   In the plan a meeting is a solid block in its organisation's colour; a task is a light row with a tick. Every row
+   names its organisation in a tag, so the colour is never the only sign. The Week grid uses the same two looks. */
+.cv-due { display: grid; gap: 8px; margin-top: 16px; }
+.due-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px;
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface)); border: 1px solid var(--warning); border-radius: var(--radius);
+}
+.due-bar.is-late { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
+.due-flag { flex: none; padding: 1px 10px; border: 1px solid var(--warning); border-radius: 999px; font-size: var(--fs-quiet); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warning); }
+.due-bar.is-late .due-flag { border-color: var(--danger); background: var(--danger); color: var(--surface); }
+.due-main { flex: 1 1 280px; min-width: 0; }
+.due-text { margin: 0; font-size: var(--fs-title-sm); font-weight: 600; overflow-wrap: anywhere; }
+.due-sub { margin: 2px 0 0; font-size: var(--fs-quiet); color: var(--muted); }
+.due-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.org-tag { flex: none; display: inline-block; padding: 1px 7px; border-radius: 4px; background: var(--org, var(--muted)); color: var(--on-org); font-size: 0.6875rem; line-height: 16px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.prow.org { border-left-width: 5px; padding-left: 7px; }
+.prow-meeting, .prow-meeting.org { background: var(--org, var(--muted)); border-left-color: var(--org, var(--muted)); color: var(--on-org); }
+.prow-meeting .prow-title, .prow-meeting .prow-quiet, .prow-meeting .prow-len, .prow-meeting .prow-start { color: var(--on-org); }
+.prow-meeting .org-tag { background: var(--on-org); color: var(--org, var(--ink)); }
+.prow-meeting .btn.join { background: var(--on-org); border-color: var(--on-org); color: var(--org, var(--ink)); }
+.prow-running { font-size: var(--fs-quiet); font-weight: 700; color: var(--on-org); }
+.prow-cal { width: 18px; height: 18px; margin: 2px 2px 0; border: 1.6px solid var(--on-org); border-radius: 3px; position: relative; }
+.prow-cal::before { content: ""; position: absolute; left: 0; right: 0; top: 3px; border-top: 1.6px solid var(--on-org); }
+.prow-meeting.is-past, .prow-meeting.is-past.org { background: var(--org-tint-strong, var(--surface-quiet)); color: var(--muted); }
+.prow-meeting.is-past .prow-title, .prow-meeting.is-past .prow-quiet, .prow-meeting.is-past .prow-len, .prow-meeting.is-past .prow-start { color: var(--muted); }
+.prow-meeting.is-past .prow-cal, .prow-meeting.is-past .prow-cal::before { border-color: var(--muted); }
+.prow.is-now.prow-meeting .prow-start { color: var(--on-org); }
+.wk-meeting, .wk-meeting.org { background: var(--org, var(--muted)); }
+.wk-meeting .wk-title, .wk-meeting .wk-sub { color: var(--on-org); }
+#cv-review .tsec-body:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px 28px; }
+#cv-review .cv-org + .cv-org { margin-top: 0; }
+@media (max-width: 760px) { .prow-state .org-tag { order: -1; } }

@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <!-- Raise this number, here and on the seven files below, with every change, so browsers fetch the new files. -->
-  <meta name="desk-version" content="60">
+  <meta name="desk-version" content="61">
   <!-- The page may only load its own files and talk to the Desk's Supabase project. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://sqkstllfyaqrkillnplq.supabase.co wss://sqkstllfyaqrkillnplq.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Desk</title>
@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">
-  <script src="theme.js?v=60"></script>
-  <link rel="stylesheet" href="style.css?v=60">
+  <script src="theme.js?v=61"></script>
+  <link rel="stylesheet" href="style.css?v=61">
 </head>
 <body>
   <main id="signin" class="signin" hidden>
@@ -58,26 +58,31 @@
       <p id="search-empty" class="empty search-empty" hidden></p>
       <section aria-label="Today" data-view="today" class="today">
         <div id="cv-new" class="tsec cv-block cv-new" hidden></div>
+        <div id="cv-due" class="cv-due" hidden></div>
         <div class="today-grid">
-          <div id="cv-next" class="tsec cv-block"></div>
-          <div id="cv-calls" class="tsec cv-block" hidden></div>
-          <div id="cv-tasks" class="tsec cv-block"></div>
-          <div id="cv-inbox" class="tsec cv-block"></div>
-          <div id="cv-coming" class="tsec cv-block" hidden></div>
-          <div id="cv-work" class="tsec cv-block" hidden></div>
-          <div id="cv-review" class="tsec cv-block"></div>
-          <div id="cv-note" class="tsec cv-block">
-            <div class="tsec-head cv-head"><h2 class="tsec-name">Quick capture</h2></div>
-            <form id="cvnote-form" class="note-form cv-pad" autocomplete="off">
-              <textarea id="cvnote-body" rows="2" maxlength="20000" placeholder="Write a task or a note" aria-label="Quick capture"></textarea>
-              <div class="note-row">
-                <select id="cvnote-space" aria-label="Organisation"></select>
-                <button id="cvnote-task" type="button" class="btn">Add as task</button>
-                <button id="cvnote-save" type="submit" class="primary">Save note</button>
-              </div>
-              <p id="cvnote-error" class="error" role="alert" hidden></p>
-              <p id="cvnote-ok" class="fine" role="status" hidden>Saved. You can find it in Notes.</p>
-            </form>
+          <div class="today-main">
+            <div id="cv-next" class="tsec cv-block"></div>
+            <div id="cv-tasks" class="tsec cv-block"></div>
+            <div id="cv-review" class="tsec cv-block"></div>
+          </div>
+          <div class="today-side">
+            <div id="cv-note" class="tsec cv-block">
+              <div class="tsec-head cv-head"><h2 class="tsec-name">Quick capture</h2></div>
+              <form id="cvnote-form" class="note-form cv-pad" autocomplete="off">
+                <textarea id="cvnote-body" rows="2" maxlength="20000" placeholder="Write a task or a note" aria-label="Quick capture"></textarea>
+                <div class="note-row">
+                  <select id="cvnote-space" aria-label="Organisation"></select>
+                  <button id="cvnote-task" type="button" class="btn">Add as task</button>
+                  <button id="cvnote-save" type="submit" class="primary">Save note</button>
+                </div>
+                <p id="cvnote-error" class="error" role="alert" hidden></p>
+                <p id="cvnote-ok" class="fine" role="status" hidden>Saved. You can find it in Notes.</p>
+              </form>
+            </div>
+            <div id="cv-inbox" class="tsec cv-block"></div>
+            <div id="cv-coming" class="tsec cv-block" hidden></div>
+            <div id="cv-calls" class="tsec cv-block" hidden></div>
+            <div id="cv-work" class="tsec cv-block" hidden></div>
           </div>
         </div>
       </section>
@@ -363,10 +368,10 @@
     </dialog>
   </div>
 
-  <script src="vendor/supabase-2.119.0.js?v=60"></script>
-  <script src="config.js?v=60"></script>
-  <script src="format.js?v=60"></script>
-  <script src="plan.js?v=60"></script>
-  <script src="app.js?v=60"></script>
+  <script src="vendor/supabase-2.119.0.js?v=61"></script>
+  <script src="config.js?v=61"></script>
+  <script src="format.js?v=61"></script>
+  <script src="plan.js?v=61"></script>
+  <script src="app.js?v=61"></script>
 </body>
 </html>

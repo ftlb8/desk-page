@@ -119,6 +119,18 @@ The backend (collector, database rules, agents) is in the private repository `ft
 
 - **A chime with every alert.** The Desk plays its own short sound (two soft notes) with each reminder, and the test alert, because a browser may show its notifications without a sound. "Chime: on / off" at the foot of the page turns it off or back on (kept in this browser); turning it on plays it once. A browser only lets a page make sound after you have clicked or typed in it, so the chime works from your first click in the Desk after loading it.
 
+## Version 61
+
+Today is two columns on a wide screen. The main column is the day: Next up, Your plan today, How things stand. The
+narrow column holds Quick capture, the inbox, Coming up, After your calls and Work in progress.
+
+- A key date that is due tomorrow, due today or overdue is a bar above both columns, one bar per date, with Done and
+  Add to plan. An overdue one is red and stays until it is marked done. Coming up lists the dates further out.
+- After your calls: every card starts closed, one line with its count.
+- In the plan (Today and the Week list) a meeting is a solid block in its organisation's colour with a calendar mark
+  and its time range; a task is a light row with a tick. Every row carries a tag with the organisation's name. On the
+  Week grid meetings are solid in the same way.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

@@ -139,7 +139,7 @@
     reactNote: {},    // item id -> true after a check mark was confirmed: the item closes when Slack reports it
     fresh: { starts: {}, covers: {}, runs: {}, preps: {} }, // rows just received from a function, kept until a load has them too
     followups: [],    // the proposals after your calls (call_followups of the last 7 days)
-    callOpen: {},     // follow-up id -> true/false once you opened or closed its card (cards with something to review start open)
+    callOpen: {},     // follow-up id -> true/false once you opened or closed its card (cards start closed)
     callWork: {},     // follow-up id -> "run" | "all" | "rest" while the function or a batch is on its way
     callProp: {},     // "followup:proposal" -> true while that proposal is being added or dismissed
     callLocal: {},    // "followup:proposal" -> { fid, pid, state, ref }: what you just decided, kept until a load has it too
@@ -2035,7 +2035,7 @@
       tick.addEventListener("change", function () { if (tick.checked) finishTask(e.task, row); });
       row.appendChild(tick);
     } else {
-      row.appendChild(el("span", "prow-dot"));
+      row.appendChild(el("span", "prow-cal"));
     }
     var main = el("div", "prow-main");
     main.appendChild(button(isTask ? e.task.title : e.meeting.title, "prow-title", function () {
@@ -2050,14 +2050,19 @@
       else if (e.slot.block) quiet.push("protected block");
       if (e.task.due_on && daysFrom(e.task.due_on) >= 0) quiet.push(duePill(e.task.due_on).text + (e.task.deadline_hard ? ", cannot move" : ""));
     } else {
-      quiet.push("Meeting");
+      quiet.push("Meeting · " + clock(new Date(e.start)) + " to " + clock(new Date(e.end)));
       var others = (e.meeting.attendees || []).filter(function (a) { return a && !a.self; }).length;
       if (others) quiet.push(others + (others === 1 ? " other" : " others"));
     }
     main.appendChild(el("div", "prow-quiet", quiet.join(" · ")));
     row.appendChild(main);
     var st = el("div", "prow-state");
-    if (running) st.appendChild(stateText("Now", "now"));
+    if (running) st.appendChild(isTask ? stateText("Now", "now") : el("span", "state prow-running", "Now"));
+    if (ORGS[e.space]) {
+      var tag = el("span", "org-tag", spaceLabel(e.space));
+      tag.setAttribute("aria-hidden", "true"); // the row already says its organisation to a screen reader
+      st.appendChild(tag);
+    }
     if (isTask) {
       var risk = planRiskPill(e.task);
       var pills = taskPills(e.task);
@@ -7072,11 +7077,52 @@
 
   // ----- On Today -----
 
+  // A key date is "due" from the day before its day until you mark it done. Those are the bars at the top of Today.
+  function keyIsDue(k) { return daysTo(k.on_date) <= 1; }
+
+  // The bars at the top of Today: one per open key date that is due tomorrow, due today or overdue. Returns how many.
+  function renderDueBars() {
+    var box = $("cv-due");
+    var list = openKeys().filter(keyIsDue);
+    box.textContent = "";
+    box.hidden = !list.length;
+    list.forEach(function (k) {
+      var n = daysTo(k.on_date);
+      var late = n < 0;
+      var bar = el("div", "due-bar" + (late ? " is-late" : ""));
+      bar.setAttribute("data-due-key", k.id);
+      bar.appendChild(el("span", "due-flag", late ? "Overdue" : n === 0 ? "Due today" : "Due tomorrow"));
+      if (ORGS[k.space]) {
+        var tag = el("span", "org-tag org-" + k.space, spaceLabel(k.space));
+        bar.appendChild(tag);
+      }
+      var main = el("div", "due-main");
+      main.appendChild(el("p", "due-text", String(k.text || "")));
+      var sub = [keyDate(k.on_date) + (late ? ", " + keyCount(n) : "")];
+      if (k.hard_limit) sub.push("last day " + keyDay(k.hard_limit));
+      var proj = projectById(k.project_id);
+      if (proj) sub.push(projectLabel(proj));
+      main.appendChild(el("p", "due-sub", sub.join(" · ")));
+      bar.appendChild(main);
+      var acts = el("div", "due-acts");
+      var task = k.task_id ? state.tasks.filter(function (t) { return sameId(t.id, k.task_id); })[0] : null;
+      if (task && task.status === "open") acts.appendChild(button("Open the task", "btn small", function () { goToTask(task); }));
+      else if (!k.task_id) acts.appendChild(button("Add to plan", "btn small", function () { taskFromKey(k); }));
+      var done = button("Done", "primary small", function () { keyDone(k); });
+      done.setAttribute("aria-label", "Done: " + k.text);
+      acts.appendChild(done);
+      bar.appendChild(acts);
+      box.appendChild(bar);
+    });
+    return list.length;
+  }
+
   // "Coming up": open key dates whose warning has started (and those already past), soonest first.
   function renderCoverComing() {
     var open = openKeys();
-    var rows = open.filter(keyInWindow);
-    var later = open.length - rows.length;
+    var inBars = open.filter(keyIsDue);
+    var rows = open.filter(keyInWindow).filter(function (k) { return !keyIsDue(k); });
+    var later = open.length - rows.length - inBars.length;
     var proposed = proposedKeys();
     var box = $("cv-coming");
     box.hidden = !(rows.length || later || proposed.length);
@@ -7461,7 +7507,7 @@
 
   function callIsOpen(f) {
     if (state.callOpen[f.id] !== undefined) return state.callOpen[f.id];
-    return true; // cards with something to review start open; so do the waiting and failed ones, which are short
+    return false; // v61: every card starts closed, one line with its count; you open the one you want
   }
 
   function callFirst(f) {
@@ -7898,7 +7944,7 @@
     renderNextUp(now);
     var calls = renderCalls();
     renderCoverNew();
-    return calls + renderCoverComing() + renderCoverWork() + renderCoverPlan() + renderCoverInbox() + renderCoverReview();
+    return calls + renderDueBars() + renderCoverComing() + renderCoverWork() + renderCoverPlan() + renderCoverInbox() + renderCoverReview();
   }
 
   // ---------- Start: steps (and a draft reply) for an item or a task ----------
