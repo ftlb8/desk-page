@@ -139,6 +139,7 @@
     reactNote: {},    // item id -> true after a check mark was confirmed: the item closes when Slack reports it
     fresh: { starts: {}, covers: {}, runs: {}, preps: {} }, // rows just received from a function, kept until a load has them too
     followups: [],    // the proposals after your calls (call_followups of the last 7 days)
+    deskOpen: {},     // inbox item id -> true while its "Let the Desk start it" fold is open
     callOpen: {},     // follow-up id -> true/false once you opened or closed its card (cards start closed)
     callWork: {},     // follow-up id -> "run" | "all" | "rest" while the function or a batch is on its way
     callProp: {},     // "followup:proposal" -> true while that proposal is being added or dismissed
@@ -895,9 +896,16 @@
       var box = el("div", "fold-body item-open");
       var lay = isCard(where); // the card layout: each part in its own labelled box
       var showReason = !!item.reason && (!item.summary || kind === "closed" || kind === "later") && !promise;
+      var triage = lay && (kind === "waiting" || kind === "look"); // v66: the message first, then one row of actions
+      var rows = triage && m.body && !fromNotes(item) && !docNotice(item);
+      if (rows) {
+        var msgBox = sect("The message", "sect-why");
+        msgBox.appendChild(messageRows(item, []));
+        box.appendChild(msgBox);
+      }
       if (lay) {
         if (item.summary || showReason) {
-          var sum = sect(item.summary ? "Summary" : null);
+          var sum = sect(item.summary ? (triage && kind === "waiting" ? "What it asks of you" : "Summary") : null);
           if (item.summary) sum.appendChild(el("p", "gist", item.summary));
           if (showReason) sum.appendChild(el("p", "reason", item.reason));
           box.appendChild(sum);
@@ -906,7 +914,7 @@
         if (item.summary) box.appendChild(el("p", "gist", item.summary));
         if (showReason) box.appendChild(el("p", "reason", item.reason));
       }
-      var fold = sourceFold(item);
+      var fold = rows ? null : sourceFold(item);
       if (fold) {
         if (lay) { var foldBox = sect(null, "sect-fold"); foldBox.appendChild(fold); box.appendChild(foldBox); }
         else box.appendChild(fold);
@@ -916,12 +924,24 @@
       var startBtn = canStart ? startControl("item", item.id, "btn") : null;
       var replyBtn = canStart ? replyControl(item, lay ? "btn reply-primary" : "btn") : null;
       if (lay && replyBtn && (kind === "waiting" || kind === "look")) actions.appendChild(replyBtn); // the one filled button comes first
-      sourceLinks(item).forEach(function (link) {
+      if (!rows) sourceLinks(item).forEach(function (link) {
         actions.appendChild(linkTo(link.href, link.label, "btn"));
       });
       var reacts = reactControl(item); // { group, below } for a Slack message from someone else, else null
       var reactPlaced = false;
-      if (kind === "decision") {
+      if (triage) {
+        // Answering (Reply and the reactions) sits first; a hairline; then what else you can do with it.
+        if (reacts) { actions.appendChild(reacts.group); reactPlaced = true; }
+        if (actions.children.length) actions.appendChild(el("span", "acts-sep"));
+        actions.appendChild(button("Done", "btn", function () { act(item.id, "done"); }));
+        if (taskFor(item)) actions.appendChild(el("span", "made", "In your tasks"));
+        else {
+          var mk = button("Make a task", "btn", function () { taskFromItem(item, mk); });
+          actions.appendChild(mk);
+        }
+        actions.appendChild(laterControl(item, "btn"));
+        actions.appendChild(button("Dismiss", "btn subtle", function () { act(item.id, "dismiss"); }));
+      } else if (kind === "decision") {
         if (reacts) { actions.appendChild(reacts.group); reactPlaced = true; }
         actions.appendChild(button("Dismiss", "btn subtle", function () { act(item.id, "dismiss"); }));
       } else if (kind === "commit") {
@@ -943,7 +963,20 @@
         actions.appendChild(button("Dismiss", "btn subtle", function () { act(item.id, "dismiss"); }));
       }
       if (reacts && !reactPlaced) actions.appendChild(reacts.group); // closed and later items: after the links
-      if (lay) {
+      if (triage) {
+        actions.classList.add("item-acts");
+        box.appendChild(actions);
+        if (reacts && reacts.below) box.appendChild(reacts.below);
+        if (canStart && !startShown("item", item.id)) {
+          var desk = el("details", "sect sect-start start-fold");
+          desk.open = !!state.deskOpen[item.id];
+          desk.addEventListener("toggle", function () { state.deskOpen[item.id] = desk.open; });
+          desk.appendChild(el("summary", null, "Let the Desk start it"));
+          if (startBtn) { var go = el("div", "actions desk-start"); go.appendChild(startBtn); go.appendChild(el("span", "fine", "Steps and a draft, for you to check.")); desk.appendChild(go); }
+          desk.appendChild(instructBox("item", item.id, where));
+          box.appendChild(desk);
+        }
+      } else if (lay) {
         if (actions.children.length || (reacts && reacts.below)) {
           var doBox = sect("What you can do", "sect-do");
           if (actions.children.length) doBox.appendChild(actions);
@@ -954,7 +987,7 @@
         if (actions.children.length) box.appendChild(actions);
         if (reacts && reacts.below) box.appendChild(reacts.below);
       }
-      if (canStart && !startShown("item", item.id)) box.appendChild(instructBox("item", item.id, where));
+      if (!triage && canStart && !startShown("item", item.id)) box.appendChild(instructBox("item", item.id, where));
       node.appendChild(box);
     }
     if (canStart) {
@@ -1660,7 +1693,14 @@
   // v64: the message a task came from, in rows with a hairline between them: where it was said and the link to it,
   // the message itself with its day and time, the links kept on the task, then the conversation around it.
   function whyRows(task, from) {
+    return messageRows(from, Array.isArray(task.links) ? task.links : []);
+  }
+
+  // The same rows for any message: `extra` are links kept elsewhere (a task's own links), shown with the links the
+  // message itself holds.
+  function messageRows(from, extra) {
     var m = from.messages;
+    var inBody = [];
     var box = el("div", "why-rows");
     var who = authorLabel(from).replace(/\s*\u2605$/, "");
     var where = whereLabel(from);
@@ -1694,19 +1734,25 @@
       said.appendChild(mail);
     } else {
       var body = el("div", "body");
-      appendBlocks(body, F.slackBlocks(m.body, {
+      var blocks = F.slackBlocks(m.body, {
         me: (state.accounts[from.space] || {}).slack_user_id || "",
         person: function (id) { var p = state.people[from.space + ":" + id]; return p && p.name ? p.name : null; },
         channel: function (id) { var c = state.channels[from.space + ":" + id]; return c && c.name ? c.name : null; },
-      }));
+      });
+      blocks.forEach(function (lines) { lines.forEach(function (tokens) { tokens.forEach(function (t) {
+        if (t.t === "link" && t.href) inBody.push({ url: t.href, label: (t.v ? t.v + " \u00b7 " : "") + F.host(t.href) });
+      }); }); });
+      appendBlocks(body, blocks);
       said.appendChild(body);
     }
     msg.appendChild(said);
     box.appendChild(msg);
 
-    var kept = (Array.isArray(task.links) ? task.links : []).map(function (l) {
+    var kept = inBody.concat(extra || []).map(function (l) {
       var href = l && l.url ? F.safeUrl(l.url) : null;
-      return href && !hrefs[href] ? { href: href, label: l.label || F.host(href) } : null;
+      if (!href || hrefs[href]) return null;
+      hrefs[href] = true;
+      return { href: href, label: l.label || F.host(href) };
     }).filter(Boolean);
     if (kept.length) {
       var row = el("div", "why-row why-kept");

@@ -154,6 +154,14 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
 
 - A web address written in a task's summary or notes is a link that opens in a new tab (shown as the site's name with an arrow).
 
+## Version 66
+
+- The opened inbox item (Inbox and Today), for items that wait on you and FYI: the message first, open, in the tinted
+  rows of the opened task (where it was said and the link to it, the message, its links, the conversation around
+  it); then "What it asks of you"; then one row of actions: Reply and the reactions, a hairline, Done, Make a task,
+  Later, Dismiss. "Let the Desk start it" (Start and the instruction box) is folded, in light blue.
+- Nothing opens by itself after Done or Later.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

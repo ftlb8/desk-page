@@ -1682,3 +1682,19 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .why-ctx > details { flex: 1 1 auto; min-width: 0; margin: 0; }
 #list-tasks .sect .why-row + .why-row, #cv-tasks .sect .why-row + .why-row { margin-top: 0; }
 @media (max-width: 520px) { .why-msg, .why-kept { flex-direction: column; gap: 4px; } .why-when { width: auto; flex-direction: row; gap: 8px; } }
+
+/* ---------- v66: the opened inbox item ----------
+   The message first, in the tinted rows of the opened task; then what it asks of you; then one row of actions:
+   Reply and the reactions, a hairline, then Done, Make a task, Later and Dismiss. The Desk's help is folded, in blue. */
+#list-inbox .sect.sect-why, #cv-inbox .sect.sect-why { background: var(--org-tint, var(--section-bg)); border-color: var(--org-edge, var(--open-line)); }
+#list-inbox .sect.sect-start, #cv-inbox .sect.sect-start { background: var(--tell-bg); border-color: var(--tell-line); }
+#list-inbox .sect .why-row + .why-row, #cv-inbox .sect .why-row + .why-row { margin-top: 0; }
+.item-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.item-acts .react-group { margin: 0 !important; padding: 0 !important; border: 0 !important; }
+.acts-sep { align-self: stretch; width: 1px; min-height: 28px; margin: 0 4px; background: var(--open-line); }
+.item-acts .btn.subtle:last-child { margin-left: auto; }
+.sect-start .ins-box { margin: 10px 0 0 !important; padding: 0 !important; background: none !important; border: 0 !important; }
+.desk-start { margin: 0; align-items: center; }
+.desk-start .fine { margin: 0; }
+.why-said > details.message > summary { display: none; }
+.why-said > details.message > .fold-body { margin: 0; padding: 0; background: none; border: 0; }
