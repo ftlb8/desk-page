@@ -2231,6 +2231,70 @@
     toast("Placed automatically again.", function () { saveTask(task.id, before); });
   }
 
+  // A new task, straight from the calendar: click an empty place for a one-hour task that starts there, or drag down
+  // over an empty stretch to give it that length. The task page opens with the time filled in; the task is fixed at
+  // that time once you save it. With a mouse or pen only.
+  function newTaskAt(at, minutes) {
+    var space = state.filter !== "all" ? state.filter : readPref("desk.task-space", "metaculus");
+    var task = blankTask(space, "");
+    task.auto_schedule = false;
+    task.pinned_at = new Date(at).toISOString();
+    task.est_minutes = minutes;
+    showDialog(task, "A new task fixed at " + planDayLabel(at, true) + ", " + clock(new Date(at)) + " to " + clock(new Date(at + minutes * MINUTE)) + ". Give it a name, then save.");
+    $("td-title").focus();
+  }
+
+  function weekNew(ev, col, d0) {
+    if (ev.button !== 0 || ev.pointerType === "touch" || !wkGeo || state.wkDrag) return;
+    if (ev.target.closest && ev.target.closest(".wk-ev, .wk-ghost")) return;
+    var geo = wkGeo;
+    var top0 = col.getBoundingClientRect().top;
+    var m0 = Math.floor(wkMinuteAt(ev.clientY - top0) / 15) * 15;
+    var soonest = Math.ceil(Date.now() / (15 * MINUTE)) * 15 * MINUTE;
+    if (d0 + m0 * MINUTE < soonest) {
+      // The part of today that has passed: start at the next quarter of an hour instead, when the click was close to it.
+      if (soonest - (d0 + m0 * MINUTE) > 60 * MINUTE) return;
+      m0 = (soonest - d0) / MINUTE;
+    }
+    ev.preventDefault();
+    var len = 60, moved = false, y0 = ev.clientY;
+    state.wkDrag = true;
+    var ghost = el("div", "wk-ghost wk-ghost-new");
+    ghost.appendChild(el("div", "wk-ghost-time"));
+    ghost.appendChild(el("div", "wk-ghost-title", "New task"));
+    col.appendChild(ghost);
+    function draw() {
+      var top = Math.round(geo.yMin(m0));
+      ghost.style.top = top + "px";
+      ghost.style.height = Math.max(Math.round(geo.yMin(m0 + len)) - top - 2, 14) + "px";
+      ghost.firstChild.textContent = clock(new Date(d0 + m0 * MINUTE)) + " to " + clock(new Date(d0 + (m0 + len) * MINUTE));
+    }
+    draw();
+    function move(pe) {
+      if (!moved && Math.abs(pe.clientY - y0) < 5) return;
+      moved = true;
+      pe.preventDefault();
+      len = Math.max(15, Math.min(960, quarter(wkMinuteAt(pe.clientY - top0)) - m0));
+      draw();
+    }
+    function finish(cancelled) {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      state.wkDrag = false;
+      if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      if (!cancelled) newTaskAt(d0 + m0 * MINUTE, len);
+    }
+    function up() { finish(false); }
+    function cancel() { finish(true); }
+    function key(ke) { if (ke.key === "Escape") { ke.preventDefault(); finish(true); } }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+  }
+
   function weekDrag(ev, e, node, subLine, mode) {
     if (ev.button !== 0 || ev.pointerType === "touch" || !wkGeo || state.wkDrag) return;
     if (mode === "move" && ev.target.closest && ev.target.closest("input, .wk-grip, .wk-unfix")) return;
@@ -2437,6 +2501,7 @@
     days.forEach(function (d0, i) {
       var col = el("div", "wk-col" + (d0 === today ? " is-today" : "") + (d0 < today ? " is-gone" : "") + (monday(d0) ? " wk-newweek" : ""));
       cols.push(col);
+      if (d0 >= today) col.addEventListener("pointerdown", function (ev) { weekNew(ev, col, d0); });
       col.style.height = total + "px";
       bands.forEach(function (b, bi) {
         for (var m = b.a + 60; m < b.b; m += 60) {
@@ -2493,6 +2558,14 @@
       var body = el("div", "tsec-body plan-list");
       list.forEach(function (e) { body.appendChild(planRow(e, now)); });
       if (!list.length) body.appendChild(el("p", "empty plan-empty", "Nothing planned."));
+      var addLine = el("div", "wk-add");
+      addLine.appendChild(button("Add a task for this day", "quiet", function () {
+        var space = state.filter !== "all" ? state.filter : readPref("desk.task-space", "metaculus");
+        var task = blankTask(space, "");
+        task.start_on = Plan.dayKey(d0);
+        showDialog(task, "A new task, not before " + planDayLabel(d0 + 12 * 60 * MINUTE, true) + ". The planner picks the time; choose \"At a fixed time\" to set one.");
+      }));
+      body.appendChild(addLine);
       sec.appendChild(body);
       box.appendChild(sec);
     });

@@ -1590,3 +1590,10 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
   .tp-head { padding-left: 48px; padding-right: 48px; }
   .tp-body { padding-left: 48px; padding-right: 48px; }
 }
+
+/* Version 58: a new task straight from the calendar */
+.wk-col:not(.is-gone) { cursor: cell; }
+.wk-col .wk-ev { cursor: default; }
+.wk-col .wk-task { cursor: grab; }
+.wk-ghost-new { background: var(--surface); outline: 2px dashed var(--accent); }
+.wk-add { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); }

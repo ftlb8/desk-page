@@ -106,6 +106,10 @@ The backend (collector, database rules, agents) is in the private repository `ft
 
 - On a screen 1000 px wide or more the page keeps a 48 px margin on each side (it was 20), the task page too.
 
+## Version 58
+
+- **A new task straight from the calendar (Week, mouse or pen).** Click an empty place for a one-hour task that starts there (on the quarter of an hour), or drag down over an empty stretch to give it that length. The task page opens with the time filled in as "At a fixed time"; nothing is saved until you press Save, and Escape cancels the drag. Days and hours that have passed do nothing. On a phone each day's list ends with "Add a task for this day", which sets "Not before" that day and leaves the time to the planner.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
