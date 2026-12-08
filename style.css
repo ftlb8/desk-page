@@ -1657,3 +1657,28 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .prep-points { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: var(--fs-body); line-height: 1.45; }
 .prep-summary > .gist + .prep-points { margin-top: 8px; }
 .prep-points li { overflow-wrap: anywhere; }
+
+/* ---------- v64: the opened task ----------
+   "Why this is on your list" is tinted in the organisation's colour and laid out in rows with a hairline between
+   them; "Start it" is light blue. These rules name the lists so they outweigh the plain .sect box. */
+#list-tasks .sect.sect-why, #cv-tasks .sect.sect-why, .wk-lists .sect.sect-why, .sect.sect-why, .tp-card.tp-why {
+  background: var(--org-tint, var(--section-bg)); border-color: var(--org-edge, var(--open-line));
+}
+#list-tasks .sect.sect-start, #cv-tasks .sect.sect-start, .sect.sect-start, .tp-card.tp-start { background: var(--tell-bg); border-color: var(--tell-line); }
+.why-rows { display: grid; }
+.why-row { display: flex; gap: 8px 16px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--org-edge, var(--open-line)); min-width: 0; }
+.why-row:first-child { border-top: 0; padding-top: 0; }
+.why-row:last-child { padding-bottom: 0; }
+.why-head { flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+.why-place { margin: 0; font-size: var(--fs-title-sm); font-weight: 600; overflow-wrap: anywhere; }
+.why-links { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.why-links .chip { margin: 0; background: var(--surface); padding: 2px 10px; }
+.why-when { flex: none; width: 84px; display: flex; flex-direction: column; font-size: var(--fs-quiet); color: var(--muted); font-variant-numeric: tabular-nums; }
+.why-said { flex: 1 1 auto; min-width: 0; }
+.why-author { margin: 0 0 2px; font-weight: 600; }
+.why-said .body { margin: 0; overflow-wrap: anywhere; }
+.why-said .body > :first-child { margin-top: 0; }
+.why-said .body > :last-child { margin-bottom: 0; }
+.why-ctx > details { flex: 1 1 auto; min-width: 0; margin: 0; }
+#list-tasks .sect .why-row + .why-row, #cv-tasks .sect .why-row + .why-row { margin-top: 0; }
+@media (max-width: 520px) { .why-msg, .why-kept { flex-direction: column; gap: 4px; } .why-when { width: auto; flex-direction: row; gap: 8px; } }

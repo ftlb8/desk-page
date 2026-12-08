@@ -1626,12 +1626,82 @@
   function whyNodes(task) {
     var from = sourceItemOf(task.source_item_id);
     if (!from) return [];
+    var m = from.messages;
+    if (m && m.body && !fromNotes(from) && !docNotice(from)) return [whyRows(task, from)];
     var out = taskSourceNodes(task);
     // The original message is shown open here: it is the context, not an extra.
     out.forEach(function (n) { if (n.tagName === "DETAILS") n.open = true; });
     var ctx = contextFold(from);
     if (ctx) out.push(ctx);
     return out;
+  }
+
+  // v64: the message a task came from, in rows with a hairline between them: where it was said and the link to it,
+  // the message itself with its day and time, the links kept on the task, then the conversation around it.
+  function whyRows(task, from) {
+    var m = from.messages;
+    var box = el("div", "why-rows");
+    var who = authorLabel(from).replace(/\s*\u2605$/, "");
+    var where = whereLabel(from);
+    var place = isEmail(from) ? where + " from " + who
+      : m.channel_type === "im" ? "Slack, direct message with " + (firstName(who) || who)
+      : "Slack, " + (where.charAt(0) === "#" ? where : where.toLowerCase());
+    var head = el("div", "why-row why-head");
+    head.appendChild(el("p", "why-place", place));
+    var srcLinks = sourceLinks(from);
+    var hrefs = {};
+    if (srcLinks.length) {
+      var go = el("p", "why-links");
+      srcLinks.forEach(function (l) { hrefs[l.href] = true; go.appendChild(linkTo(l.href, l.label + " \u2197", "chip")); });
+      head.appendChild(go);
+    }
+    box.appendChild(head);
+
+    var msg = el("div", "why-row why-msg");
+    var at = new Date(m.occurred_at);
+    var when = el("div", "why-when");
+    if (!isNaN(at.getTime())) {
+      when.appendChild(el("span", null, at.toLocaleDateString([], { weekday: "short" }) + " " + shortDate(at)));
+      when.appendChild(el("span", null, clock(at)));
+    }
+    msg.appendChild(when);
+    var said = el("div", "why-said");
+    said.appendChild(el("p", "why-author", authorLabel(from)));
+    if (isEmail(from)) {
+      var mail = originalView(from);
+      mail.open = true;
+      said.appendChild(mail);
+    } else {
+      var body = el("div", "body");
+      appendBlocks(body, F.slackBlocks(m.body, {
+        me: (state.accounts[from.space] || {}).slack_user_id || "",
+        person: function (id) { var p = state.people[from.space + ":" + id]; return p && p.name ? p.name : null; },
+        channel: function (id) { var c = state.channels[from.space + ":" + id]; return c && c.name ? c.name : null; },
+      }));
+      said.appendChild(body);
+    }
+    msg.appendChild(said);
+    box.appendChild(msg);
+
+    var kept = (Array.isArray(task.links) ? task.links : []).map(function (l) {
+      var href = l && l.url ? F.safeUrl(l.url) : null;
+      return href && !hrefs[href] ? { href: href, label: l.label || F.host(href) } : null;
+    }).filter(Boolean);
+    if (kept.length) {
+      var row = el("div", "why-row why-kept");
+      row.appendChild(el("div", "why-when", "Links"));
+      var chips = el("p", "why-links");
+      kept.forEach(function (l) { chips.appendChild(linkTo(l.href, l.label + " \u2197", "chip")); });
+      row.appendChild(chips);
+      box.appendChild(row);
+    }
+    var ctx = contextFold(from);
+    if (ctx) {
+      var last = el("div", "why-row why-ctx");
+      last.appendChild(ctx);
+      box.appendChild(last);
+    }
+    return box;
   }
 
   // ----- Start it -----
@@ -1860,6 +1930,7 @@
     }
     nodes.forEach(function (n) { why.appendChild(n); });
     $("td-why-box").hidden = !nodes.length;
+    $("td-why-box").className = "tp-card tp-why" + (ORGS[task.space] ? " org-" + task.space : "");
 
     var p = projectById(task.project_id);
     $("td-proj-box").hidden = !p;

@@ -142,6 +142,14 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
   sentence), or when the text itself has lines that start with "- ". One or two sentences stay a paragraph. This is
   done on the page; the meeting-prep function and the stored briefs are unchanged.
 
+## Version 64
+
+- "Why this is on your list" (opened task and task page) is tinted in the organisation's colour and laid out in rows
+  with a hairline between them: where it was said with the link to it, the message with its day and time, the links
+  kept on the task, then the conversation around it. "Start it" is light blue.
+- Files attached to a Slack message are not stored by the Desk (`messages` has no column for them), so they cannot be
+  listed yet.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
