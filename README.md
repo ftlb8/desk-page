@@ -136,6 +136,12 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
 - Next up on Today is one short block: when, the meeting's title, Prep brief and Join. A brief you asked for folds below it.
 - Coming up on Today lists only the open key dates of the next 7 days (those due tomorrow or sooner are the bars above).
 
+## Version 63
+
+- The summary at the top of a prep brief is shown as points when it holds three or more sentences (one point per
+  sentence), or when the text itself has lines that start with "- ". One or two sentences stay a paragraph. This is
+  done on the page; the meeting-prep function and the stored briefs are unchanged.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

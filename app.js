@@ -3168,6 +3168,49 @@
 
   // The prep of a meeting: the working state, a failure, the prep itself with when it was written and Refresh.
   // Returns null when there is nothing to show.
+  // The sentences of a short text. A full stop ends one only before a space and a capital, a digit or a quote, and not
+  // after a short form such as "e.g." or a single initial.
+  var NOT_AN_END = /(?:^|[\s(])(?:e\.g|i\.e|vs|etc|approx|no|nr|mr|mrs|ms|dr|st|inc|ltd|co|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|[a-z])\.$/i;
+  function sentencesOf(text) {
+    var out = [];
+    var from = 0;
+    var re = /[.!?]["')\u201d]?\s+(?=[A-Z0-9"'\u201c(])/g;
+    var hit;
+    while ((hit = re.exec(text))) {
+      var end = hit.index + hit[0].replace(/\s+$/, "").length;
+      var piece = text.slice(from, end);
+      if (text.charAt(hit.index) === "." && (NOT_AN_END.test(piece) || /\d$/.test(text.slice(from, hit.index)) && /^\d/.test(text.slice(re.lastIndex)))) continue;
+      out.push(piece.trim());
+      from = re.lastIndex;
+    }
+    var rest = text.slice(from).trim();
+    if (rest) out.push(rest);
+    return out;
+  }
+
+  // v63: the summary of a prep brief. Separate points are a list: lines that start with "- " when the text has them,
+  // otherwise its sentences when there are three or more. One or two sentences stay a paragraph.
+  function prepSummary(text) {
+    var lines = String(text).split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var isPoint = function (l) { return /^[-*\u2022]\s+/.test(l); };
+    var lead = [];
+    var points = [];
+    if (lines.some(isPoint)) {
+      lines.forEach(function (l) { if (isPoint(l)) points.push(l.replace(/^[-*\u2022]\s+/, "")); else if (!points.length) lead.push(l); else points.push(l); });
+    } else {
+      var parts = sentencesOf(lines.join(" "));
+      if (parts.length >= 3) points = parts; else lead = [lines.join(" ")];
+    }
+    var box = el("div", "prep-summary");
+    if (lead.length) box.appendChild(el("p", "gist", lead.join(" ")));
+    if (points.length) {
+      var ul = el("ul", "prep-points");
+      points.forEach(function (x) { ul.appendChild(el("li", null, x)); });
+      box.appendChild(ul);
+    }
+    return box;
+  }
+
   function prepBlock(m) {
     var p = prepOf(m);
     var busy = !!state.prepping[m.id];
@@ -3192,7 +3235,7 @@
       gaps.forEach(function (g) { gb.appendChild(stateText(g, "soon", "prep-gap")); });
       box.appendChild(gb);
     }
-    if (typeof p.summary === "string" && p.summary.trim()) box.appendChild(el("p", "gist prep-summary", p.summary));
+    if (typeof p.summary === "string" && p.summary.trim()) box.appendChild(prepSummary(p.summary));
     var section = function (title, node) { box.appendChild(label(title)); box.appendChild(node); };
     var words = function (list) { return listOf(list).filter(function (x) { return x && x.text; }); };
     var last = words(p.last_time);

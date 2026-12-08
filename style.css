@@ -1651,3 +1651,9 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 #cv-next .next-title { text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 1.125rem; }
 .next-acts .btn:not(.join) { background: var(--surface); border-color: var(--org-edge, var(--line)); }
 #cv-coming .cv-state { font-weight: 400; color: var(--muted); }
+
+/* ---------- v63: the summary of a prep brief as points ---------- */
+.prep-summary > .gist { margin: 0; }
+.prep-points { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: var(--fs-body); line-height: 1.45; }
+.prep-summary > .gist + .prep-points { margin-top: 8px; }
+.prep-points li { overflow-wrap: anywhere; }
