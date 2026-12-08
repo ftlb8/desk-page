@@ -131,6 +131,11 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
   and its time range; a task is a light row with a tick. Every row carries a tag with the organisation's name. On the
   Week grid meetings are solid in the same way.
 
+## Version 62
+
+- Next up on Today is one short block: when, the meeting's title, Prep brief and Join. A brief you asked for folds below it.
+- Coming up on Today lists only the open key dates of the next 7 days (those due tomorrow or sooner are the bars above).
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

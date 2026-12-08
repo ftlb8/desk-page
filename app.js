@@ -7117,39 +7117,27 @@
     return list.length;
   }
 
-  // "Coming up": open key dates whose warning has started (and those already past), soonest first.
+  // "Coming up" on Today: the open key dates of the next 7 days that are not already a bar, soonest first. Nothing else.
   function renderCoverComing() {
-    var open = openKeys();
-    var inBars = open.filter(keyIsDue);
-    var rows = open.filter(keyInWindow).filter(function (k) { return !keyIsDue(k); });
-    var later = open.length - rows.length - inBars.length;
-    var proposed = proposedKeys();
+    var rows = openKeys().filter(function (k) { var n = daysTo(k.on_date); return n > 1 && n <= 7; });
     var box = $("cv-coming");
-    box.hidden = !(rows.length || later || proposed.length);
-    if (box.hidden) { box.textContent = ""; return 0; }
-    var blk = coverBlock("cv-coming", "Coming up", rows.length, "Projects", "projects");
-    var overdue = rows.filter(function (k) { return keyTone(k) === "late"; }).length;
-    var due = rows.filter(function (k) { return keyTone(k) === "warn"; }).length;
-    if (overdue) blk.state.appendChild(stateText(overdue + " late", "now", "cv-late"));
-    else if (due) blk.state.appendChild(stateText(due + " due", "soon", "cv-late"));
-    coverNeeds(blk, overdue + due > 0);
-    if (!rows.length) blk.body.appendChild(el("p", "empty", "Nothing is coming up yet."));
-    rows.forEach(function (k) { blk.body.appendChild(keyLine(k, "cover", null)); });
-    if (later || proposed.length) {
-      var foot = el("div", "cv-foot kd-foot");
-      if (later) foot.appendChild(button(later + " more later", "quiet", function () { showView("projects"); }));
-      if (proposed.length) {
-        foot.appendChild(button(proposed.length + " to confirm", "quiet", function () {
-          var first = proposed[0];
-          var owner = projectById(first.project_id);
-          if (owner) { goToProject(owner); return; }
-          state.openProject = "unsorted";
-          showView("projects");
-          reveal(onPage('[data-project="unsorted"]'));
-        }));
-      }
-      blk.box.appendChild(foot);
-    }
+    box.hidden = false;
+    var blk = coverBlock("cv-coming", "Coming up", rows.length || "", "Projects", "projects");
+    blk.head.insertBefore(el("span", "cv-state", "next 7 days"), blk.head.querySelector(".count"));
+    if (!rows.length) blk.body.appendChild(el("p", "empty", "No key dates in the next 7 days."));
+    rows.forEach(function (k) {
+      var line = el("div", "soon-line");
+      orgMark(line, k.space);
+      line.setAttribute("data-keydate", k.id);
+      var main = el("div", "soon-main");
+      main.appendChild(el("p", "soon-text", String(k.text || "")));
+      main.appendChild(el("p", "soon-sub", keyDate(k.on_date) + " · " + keyCount(daysTo(k.on_date)) + (k.hard_limit ? " · last day " + keyDay(k.hard_limit) : "")));
+      line.appendChild(main);
+      var done = button("Done", "btn small", function () { keyDone(k); });
+      done.setAttribute("aria-label", "Done: " + k.text);
+      line.appendChild(done);
+      blk.body.appendChild(line);
+    });
     return rows.length;
   }
 
@@ -7204,57 +7192,36 @@
     return start.toLocaleDateString([], { weekday: "short" }) + " " + shortDate(start) + " " + clock(start);
   }
 
+  // v62: the next meeting as one short block: when, its title, Join and Prep brief. A brief you asked for folds below it.
   function renderNextUp(now) {
     var list = upcomingMeetings(now);
-    var blk = coverBlock("cv-next", "Next up", null, "Meetings", "meetings");
-    var body = blk.body;
-    body.className = "tsec-body cv-pad";
+    var box = $("cv-next");
+    box.textContent = "";
+    box.classList.remove("cv-needs");
+    box.className = "tsec cv-block next-up";
     if (!list.length) {
-      body.appendChild(el("p", "empty", "You have no meetings in the next 7 days."));
+      box.appendChild(el("p", "empty next-none", "You have no meetings in the next 7 days."));
       return;
     }
     var m = list[0];
-    var next = el("div", "cv-meeting");
-    orgMark(next, m.space);
-    var top = el("div", "cv-top");
-    top.appendChild(el("span", "cv-when", whenLabel(m, now)));
+    orgMark(box, m.space);
+    var main = el("div", "next-main");
     var flag = timingFlag(m, now);
+    var top = el("p", "next-label");
+    top.appendChild(el("span", null, "Next up"));
     if (flag) top.appendChild(flag);
-    if (RESPONSES[m.my_response]) top.appendChild(stateText(RESPONSES[m.my_response], flag ? "" : "soon", "flag flag-2"));
-    next.appendChild(el("h3", "cv-title", m.title || "Meeting"));
-    next.appendChild(top);
-    coverNeeds(blk, !!flag);
-    var who = withLine(m);
-    if (who) next.appendChild(el("p", "reason", who));
+    main.appendChild(top);
+    main.appendChild(el("h2", "next-title", m.title || "Meeting"));
+    main.appendChild(el("p", "next-when", whenLabel(m, now)));
+    box.appendChild(main);
+    var actions = el("div", "actions next-acts");
+    if (canPrep(m)) actions.appendChild(prepButton(m, now, false));
     var join = httpsLink(m.join_url);
-    var cal = httpsLink(m.event_url);
-    if (join || cal || canPrep(m)) {
-      var actions = el("div", "actions");
-      if (join) actions.appendChild(linkTo(join, "Join", "btn join big"));
-      if (cal) actions.appendChild(linkTo(cal, "Open in Calendar", "btn"));
-      if (canPrep(m)) actions.appendChild(prepButton(m, now, false));
-      next.appendChild(actions);
-    }
-    var fold = meetingFold(m);
-    if (fold) next.appendChild(fold);
-    body.appendChild(next);
-
-    var today = dayStart(new Date(now));
-    var later = list.slice(1).filter(function (x) { return dayStart(meetingDate(x)) === today; });
-    if (later.length) {
-      body.appendChild(el("p", "owed-head cv-later-head", "Later today"));
-      var ul = el("ul", "cv-later");
-      later.forEach(function (x) {
-        var li = el("li");
-        orgMark(li, x.space);
-        li.setAttribute("data-later-meeting", x.id);
-        li.appendChild(el("span", "cv-t", clock(meetingDate(x))));
-        li.appendChild(el("span", "cv-n", x.title || "Meeting"));
-        var j = httpsLink(x.join_url);
-        if (j) li.appendChild(linkTo(j, "Join", "cv-join"));
-        ul.appendChild(li);
-      });
-      body.appendChild(ul);
+    if (join) actions.appendChild(linkTo(join, "Join", "btn join big"));
+    box.appendChild(actions);
+    if (prepOf(m)) {
+      var fold = meetingFold(m);
+      if (fold) { fold.classList.add("next-fold"); box.appendChild(fold); }
     }
   }
 
