@@ -9,7 +9,7 @@
   var STEP = 15;          // slots start on a quarter of an hour
   var WHOLE = 90;         // a task this long or shorter is never split
   var MIN_PIECE = 45;     // the shortest piece of a split task
-  var DAYS_AHEAD = 14;
+  var DAYS_AHEAD = 30;    // far enough to fill this week, next week and the two after
   var DEFAULTS = {
     windows: [{ start: 720, end: 1170 }, { start: 1440, end: 1560 }],
     days: [1, 2, 3, 4, 5],
@@ -128,11 +128,10 @@
     return pieces.map(function (p) { return { start: p.start, end: p.end }; });
   }
 
-  var HORIZON_DAYS = { today: 0, week: 4, weeks: 17, later: 45 };
-
-  // The day a task is ranked by: its due date, or a stand-in from its section; urgent counts as today.
+  // The day a task is ranked by: its due date. A task without one stands in as four days from now, so tasks
+  // without a date rank together, the oldest first; urgent counts as today.
   function rankDay(task, today) {
-    var day = task.due_on || dayKey(addDays(today, HORIZON_DAYS[task.horizon] === undefined ? 4 : HORIZON_DAYS[task.horizon]));
+    var day = task.due_on || dayKey(addDays(today, 4));
     var t = dayKey(today);
     return task.urgent && day > t ? t : day;
   }
@@ -161,7 +160,7 @@
     var firstDay = workDayOf(now, s);
     var inBlock = typeof input.inBlock === "function" ? input.inBlock : function () { return false; };
 
-    // The working time of the next two weeks, as stretches that know their working day.
+    // The working time ahead, as stretches that know their working day.
     var spans = [];
     var days = [];
     for (var n = 0; n < DAYS_AHEAD; n++) {

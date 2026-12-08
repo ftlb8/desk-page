@@ -1574,3 +1574,11 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .tcard-main { flex: 999 1 420px; }
 .tcard-rail { flex: 1 1 300px; max-width: 420px; }
 @media (max-width: 700px) { .tcard-rail { max-width: none; } }
+
+/* Version 56: the Week view follows the calendar; two weeks fit on one page */
+.wk-head.is-gone, .wk-col.is-gone { background: var(--bg); }
+.wk-head.is-gone { color: var(--muted); }
+.wk-head.wk-newweek, .wk-col.wk-newweek { border-left: 3px solid var(--muted); }
+.wk-grid.wk-two { grid-template-columns: 52px repeat(var(--wk-days, 10), minmax(118px, 1fr)); }
+.wk-two .wk-ev { left: 2px; right: 2px; padding-left: 4px; padding-right: 4px; }
+.wk-two .wk-task { column-gap: 4px; }

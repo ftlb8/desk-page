@@ -49,7 +49,7 @@
     planAnchor: null,  // { at, sig }: the moment the current plan was made from
     planForm: null,    // the settings form of the Week view, kept between redraws
     planSettingsOpen: false,
-    weekPage: 0,       // 0: the next 7 days, 1: the 7 after
+    weekPage: 0,       // 0: this week, 1: next week, 2: the two weeks after, on one page
     wkDrag: false,     // true while a task block is being dragged on the week grid
     wkShown: 0,
     moveOpen: null,    // "taskId:start" of the plan line whose Move choices are open
@@ -95,7 +95,7 @@
     openItems: {},    // ids of inbox items and suggestions you opened in their list
     openSteps: {},    // ids of tasks whose Steps fold you opened (kept for this page session only)
     sourceItems: {},  // id -> the inbox item a task was made from, when it is not among the loaded items (closed or older)
-    openSections: { today: true, week: true, next: false, later: false }, // task sections you opened or closed
+    openSections: { today: true, week: true, next: false, after: false, later: false }, // task sections you opened or closed
     folds: {},        // the fixed folds (tray, Later, Closed, Decisions, ...) you opened
     query: "",        // what is typed in the search box
     reviewing: {},    // ids of plans whose review is running
@@ -2118,12 +2118,26 @@
 
   var HOUR_PX = 56;
 
+  // The Week view follows the calendar: this week, next week, or the two weeks after on one page.
+  var WEEK_PAGES = [
+    { id: 0, label: "This week", from: 0, weeks: 1 },
+    { id: 1, label: "Next week", from: 1, weeks: 1 },
+    { id: 2, label: "The 2 weeks after", from: 2, weeks: 2 },
+  ];
+
+  // Monday of the week your current working day is in.
+  function thisMonday() {
+    var today = Plan.workDayOf(Date.now(), plannerSettings());
+    return Plan.addDays(today, -((new Date(today).getDay() + 6) % 7));
+  }
+
+  // The working days of the page being shown, Monday first.
   function weekDays() {
-    var first = state.weekPage * 7;
     var s = plannerSettings();
-    var start = Plan.workDayOf(Date.now(), s);
+    var pg = WEEK_PAGES[state.weekPage] || WEEK_PAGES[0];
+    var start = Plan.addDays(thisMonday(), pg.from * 7);
     var out = [];
-    for (var n = first; n < first + 7; n++) {
+    for (var n = 0; n < pg.weeks * 7; n++) {
       var d0 = Plan.addDays(start, n);
       if (s.days.indexOf(new Date(d0).getDay()) !== -1) out.push(d0);
     }
@@ -2247,7 +2261,9 @@
       if (mode === "move") {
         // The column under the pointer, or the nearest one.
         var at = 0, best = Infinity;
+        var firstDay = Plan.workDayOf(Date.now(), plannerSettings());
         geo.cols.forEach(function (c, i) {
+          if (geo.days[i] < firstDay) return;
           var r = c.getBoundingClientRect();
           var d = pe.clientX < r.left ? r.left - pe.clientX : pe.clientX > r.right ? pe.clientX - r.right : 0;
           if (d < best) { best = d; at = i; }
@@ -2396,11 +2412,13 @@
     var wrap = el("div", "wk-wrap");
     var grid = el("div", "wk-grid");
     grid.style.setProperty("--wk-days", String(days.length));
+    if (days.length > 7) grid.classList.add("wk-two");
     grid.appendChild(el("div", "wk-corner"));
     var today = Plan.workDayOf(now, s);
+    var monday = function (d0) { return new Date(d0).getDay() === 1 && d0 !== days[0]; };
     days.forEach(function (d0) {
       var d = new Date(d0);
-      var head = el("div", "wk-head" + (d0 === today ? " is-today" : ""));
+      var head = el("div", "wk-head" + (d0 === today ? " is-today" : "") + (d0 < today ? " is-gone" : "") + (monday(d0) ? " wk-newweek" : ""));
       head.appendChild(el("span", "wk-dow", d.toLocaleDateString([], { weekday: "short" })));
       head.appendChild(el("span", "wk-dom", String(d.getDate())));
       grid.appendChild(head);
@@ -2417,7 +2435,7 @@
     });
     grid.appendChild(gutter);
     days.forEach(function (d0, i) {
-      var col = el("div", "wk-col" + (d0 === today ? " is-today" : ""));
+      var col = el("div", "wk-col" + (d0 === today ? " is-today" : "") + (d0 < today ? " is-gone" : "") + (monday(d0) ? " wk-newweek" : ""));
       cols.push(col);
       col.style.height = total + "px";
       bands.forEach(function (b, bi) {
@@ -2463,7 +2481,9 @@
   // On a phone the week is a list for each day instead of a grid.
   function weekLists(days, now) {
     var box = el("div", "wk-lists");
+    var firstDay = Plan.workDayOf(now, plannerSettings());
     days.forEach(function (d0) {
+      if (d0 < firstDay) return;
       var list = planEntries(d0).filter(function (e) { return inFilter(e) && e.end > now && (!needles.length || entryHit(e)); });
       var sec = el("div", "tsec");
       var head = el("div", "tsec-head");
@@ -2646,7 +2666,7 @@
       ? shortDate(new Date(days[0])) + " to " + shortDate(new Date(days[days.length - 1]))
       : "No working days";
     tools.appendChild(el("strong", "wk-range", title));
-    [{ id: 0, label: "Next 7 days" }, { id: 1, label: "The 7 after" }].forEach(function (p) {
+    WEEK_PAGES.forEach(function (p) {
       var b = button(p.label, "filter" + (state.weekPage === p.id ? " on" : ""), function () { state.weekPage = p.id; render(); });
       b.setAttribute("aria-pressed", state.weekPage === p.id ? "true" : "false");
       tools.appendChild(b);
@@ -2700,7 +2720,7 @@
     var side = el("div", "wk-sides");
     if (risky.length) side.appendChild(weekSideList("No room before the due date", risky, "Shorten them, move something else, or change the date."));
     if (late.length) side.appendChild(weekSideList("Already past the due date", late, null));
-    if (unplaced.length) side.appendChild(weekSideList("No room in the next two weeks", unplaced, null));
+    if (unplaced.length) side.appendChild(weekSideList("No room in the next four weeks", unplaced, null));
     if (off.length) side.appendChild(weekSideList("Not on the calendar", off, "You took these off the calendar. Open one to put it back."));
     if (side.children.length) box.appendChild(side);
     shown += risky.length + late.length + unplaced.length + off.length;
@@ -4625,6 +4645,7 @@
     { id: "today", label: "Today" },
     { id: "week", label: "This week" },
     { id: "next", label: "Next week" },
+    { id: "after", label: "In 3 to 4 weeks" },
     { id: "later", label: "Later" },
   ];
 
@@ -4638,6 +4659,7 @@
     var nextMonday = Plan.addDays(today, (8 - new Date(today).getDay()) % 7 || 7);
     if (day < nextMonday) return "week";
     if (day < Plan.addDays(nextMonday, 7)) return "next";
+    if (day < Plan.addDays(nextMonday, 21)) return "after";
     return "later";
   }
 

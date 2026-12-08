@@ -96,6 +96,12 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **The Tasks list follows the calendar.** Its sections are Today, This week, Next week and Later, and a task sits where the planner has placed it: today's working day, the rest of this week (to Sunday), next week, or later (which also holds tasks that are off the calendar or found no room). Inside a section tasks are in the order of the calendar. The list rearranges by itself as the plan does. "Next 2-3 weeks" is gone.
 - **No Section to choose.** The Section box is gone from the opened task and the task page. The section a task was given before is still stored (`tasks.horizon`) and still stands in for a due date when the planner ranks a task that has none; a new task counts as "this week". To push a task back use "Not before", Move, or a later due date; to bring it forward use a due date, Urgent, or drag it on the Week grid.
 
+## Version 56
+
+- **The Week view follows the calendar:** This week, Next week, and "The 2 weeks after" (weeks three and four, both on one page, with a heavier line where the second week starts). A week runs Monday to Sunday and shows your working days; days of this week that have passed are greyed and hold nothing (the Desk keeps meetings from today on), and a task cannot be dragged onto them.
+- **The Tasks list** has one more section to match: Today, This week, Next week, In 3 to 4 weeks, Later.
+- **The planner looks about four weeks ahead** (it was two) and no longer uses the old section of a task: a task without a due date stands in as four days from now, so those rank together, the oldest first. Urgent still counts as today.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
