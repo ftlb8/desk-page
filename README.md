@@ -66,6 +66,10 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **Move, on a line of the plan (Today, and Week on a phone).** The next free times that hold the task, "Not before tomorrow" and "Not before next Monday" (the task stays placed automatically), "Pick a time…" (the editor), and "Place automatically again" for a task you fixed.
 - The week grid is not redrawn while a block is in your hand.
 
+## Version 51
+
+- **A break between things.** The planner leaves a short break after every task and on both sides of a meeting or a task you fixed at a time: 5 minutes unless you change it (None, 5, 10, 15, 20 or 30) under Week, "Working hours and the protected block". Saved in `planner_settings.buffer_minutes`.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

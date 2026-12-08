@@ -15,6 +15,7 @@
     days: [1, 2, 3, 4, 5],
     block_minutes: 60,
     block_project: "Compliance",
+    buffer_minutes: 5,
   };
 
   function settingsOf(raw) {
@@ -26,11 +27,13 @@
     }).sort(function (a, b) { return a.start - b.start; });
     var days = (Array.isArray(s.days) ? s.days : []).map(Number).filter(function (d) { return d >= 0 && d <= 6; });
     var block = Number(s.block_minutes);
+    var buffer = s.buffer_minutes === undefined || s.buffer_minutes === null ? DEFAULTS.buffer_minutes : Number(s.buffer_minutes);
     return {
       windows: windows.length ? windows : DEFAULTS.windows,
       days: days.length ? days : DEFAULTS.days,
       block_minutes: isFinite(block) && block >= 0 ? Math.min(240, Math.round(block)) : DEFAULTS.block_minutes,
       block_project: typeof s.block_project === "string" ? s.block_project.trim() : DEFAULTS.block_project,
+      buffer_minutes: isFinite(buffer) && buffer >= 0 ? Math.min(60, Math.round(buffer)) : DEFAULTS.buffer_minutes,
     };
   }
 
@@ -87,7 +90,9 @@
   // Takes `minutes` out of the free time, earliest first, not before `notBefore`.
   // A short task needs one stretch; a longer one may be split into pieces of at least MIN_PIECE.
   // Returns the pieces, or null when it does not fit; `free` is changed only when it fits.
-  function take(free, minutes, notBefore, whole) {
+  // `gap` (ms) is the break left free after each piece.
+  function take(free, minutes, notBefore, whole, gap) {
+    gap = gap || 0;
     var need = minutes * MIN;
     var pieces = [];
     var i;
@@ -117,7 +122,7 @@
       var f = free[p.at];
       var rest = [];
       if (p.start > f.start) rest.push({ start: f.start, end: p.start, day: f.day, first: f.first });
-      if (p.end < f.end) rest.push({ start: p.end, end: f.end, day: f.day, first: f.first });
+      if (p.end + gap < f.end) rest.push({ start: p.end + gap, end: f.end, day: f.day, first: f.first });
       Array.prototype.splice.apply(free, [p.at, 1].concat(rest));
     });
     return pieces.map(function (p) { return { start: p.start, end: p.end }; });
@@ -207,7 +212,10 @@
       auto.push(t);
     });
 
-    var free = subtract(spans, busy.concat(fixed)).filter(function (x) { return x.end - x.start >= STEP * MIN; });
+    // The break: left free on both sides of a meeting or a fixed task, and after every task that is placed.
+    var gap = s.buffer_minutes * MIN;
+    var padded = function (x) { return { start: x.start - gap, end: x.end + gap }; };
+    var free = subtract(spans, busy.concat(fixed).map(padded)).filter(function (x) { return x.end - x.start >= STEP * MIN; });
     var today = midnight(firstDay);
     var byRank = order(today);
 
@@ -237,12 +245,12 @@
       blockTasks.forEach(function (t) {
         var notBefore = t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0;
         var copy = reserve.map(function (r) { return { start: r.start, end: r.end, day: r.day }; });
-        var pieces = take(copy, minutesOf(t), notBefore, false);
+        var pieces = take(copy, minutesOf(t), notBefore, false, 0);
         var late = pieces && t.due_on && pieces[pieces.length - 1].end > endOfWorkDay(t.due_on, s);
         // A block task that would miss its date in the block is placed with everything else instead.
         if (!pieces || late) { general.push(t); return; }
         reserve = copy;
-        free = subtract(free, pieces);
+        free = subtract(free, pieces.map(padded));
         put(t, pieces, { block: true });
       });
     }
@@ -251,7 +259,7 @@
     general.sort(byRank).forEach(function (t) {
       var notBefore = t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0;
       var m = minutesOf(t);
-      var pieces = take(free, m, notBefore, m <= WHOLE) || (m <= WHOLE ? null : take(free, m, notBefore, true));
+      var pieces = take(free, m, notBefore, m <= WHOLE, gap) || (m <= WHOLE ? null : take(free, m, notBefore, true, gap));
       if (!pieces) { unplaced.push(t); if (t.due_on) risk[t.id] = t.deadline_hard ? "hard" : "soft"; return; }
       put(t, pieces, { block: inBlock(t) });
     });

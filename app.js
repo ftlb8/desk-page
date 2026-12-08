@@ -1993,6 +1993,24 @@
     blockRow.appendChild(b1); blockRow.appendChild(b2);
     form.appendChild(blockRow);
     form.appendChild(el("p", "fine", "The first free stretch of each working day is kept for these tasks, one after another, so they move every day."));
+    var gapRow = el("div", "td-row wk-block-row");
+    var g1 = el("div");
+    var gl = el("label", null, "Break between tasks and meetings");
+    var gapPick = document.createElement("select");
+    var gapChoices = [0, 5, 10, 15, 20, 30];
+    if (gapChoices.indexOf(s.buffer_minutes) === -1) gapChoices = gapChoices.concat([s.buffer_minutes]).sort(function (a, b) { return a - b; });
+    gapChoices.forEach(function (m) {
+      var o = el("option", null, m ? m + " minutes" : "None");
+      o.value = String(m);
+      o.selected = m === s.buffer_minutes;
+      gapPick.appendChild(o);
+    });
+    gapPick.id = "pl-gap"; gl.htmlFor = "pl-gap";
+    g1.appendChild(gl); g1.appendChild(gapPick);
+    gapRow.appendChild(g1);
+    gapRow.appendChild(el("div"));
+    form.appendChild(gapRow);
+    form.appendChild(el("p", "fine", "Left free after every task and on both sides of a meeting or a task you fixed at a time."));
     var problem = el("p", "error");
     problem.setAttribute("role", "alert");
     problem.hidden = true;
@@ -2022,7 +2040,7 @@
       var days = dayTicks.filter(function (x) { return x.node.checked; }).map(function (x) { return x.d; });
       if (!bad && !days.length) bad = "Tick at least one working day.";
       if (bad) { problem.textContent = bad; problem.hidden = false; return; }
-      var row = { id: true, windows: windows, days: days, block_minutes: Number(mins.value), block_project: proj.value.trim(), updated_at: new Date().toISOString() };
+      var row = { id: true, windows: windows, days: days, block_minutes: Number(mins.value), block_project: proj.value.trim(), buffer_minutes: Number(gapPick.value), updated_at: new Date().toISOString() };
       save.disabled = true;
       var res = await sb.from("planner_settings").upsert(row);
       save.disabled = false;
@@ -9258,7 +9276,7 @@
         sb.from("call_followups").select(CALL_COLS)
           .or('meeting_on.gte.' + localDay(new Date(Date.now() - CALL_DAYS * DAY)) + ',created_at.gte."' + new Date(Date.now() - CALL_DAYS * DAY).toISOString() + '"')
           .order("meeting_on", { ascending: false }).limit(100),
-        sb.from("planner_settings").select("windows, days, block_minutes, block_project").limit(1),
+        sb.from("planner_settings").select("windows, days, block_minutes, block_project, buffer_minutes").limit(1),
       ]);
       var failed = results.slice(0, 9).filter(function (r) { return r.error; })[0];
       if (failed) throw new Error(failed.error.message);
