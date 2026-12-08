@@ -59,6 +59,13 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **Week** is a new view: the next 7 days (or the 7 after) as a calendar on a wide screen and as a list per day on a phone. Meetings are filled blocks, tasks are outlined blocks with a tick, the protected block's tasks have a dashed outline. An evening with nothing in it is folded into a thin break. Below it: tasks with no room before their date, tasks past their date, tasks off the calendar, and your working hours, working days and protected block (saved in `planner_settings`, so they hold on every device).
 - **Tasks** have five new fields in the editor: Time needed (1h unless you say otherwise), Not before, On the calendar (placed automatically, at a fixed time, or not on the calendar), and "The due date cannot move". A task's row says when it is planned.
 
+## Version 50
+
+- **Moving a task by hand (Week, mouse or pen).** Drag a task block to another time or day; it snaps to a quarter of an hour and cannot be dropped in the past. Dropping it fixes the task at that time (the same "At a fixed time" as in the editor) and the rest of the plan is made again around it. A fixed block has an Unfix link that places it automatically again. Every one of these has an Undo. Escape cancels a drag. Meetings cannot be moved: the Desk does not write to your calendars.
+- **Changing the time needed.** Drag the lower edge of a task block (a task that sits in one stretch); a task in several parts is changed in its editor.
+- **Move, on a line of the plan (Today, and Week on a phone).** The next free times that hold the task, "Not before tomorrow" and "Not before next Monday" (the task stays placed automatically), "Pick a time…" (the editor), and "Place automatically again" for a task you fixed.
+- The week grid is not redrawn while a block is in your hand.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

@@ -1419,3 +1419,19 @@ p.spot, li.spot, .cv-plain.spot, .change-text.spot { padding: 2px 4px; margin-le
 .wk-tiny .wk-title { font-size: 0.6875rem; line-height: 12px; }
 .wk-tiny.wk-ev { padding-left: 4px; padding-right: 4px; }
 .prow input.prow-check { margin-top: 1px; }
+
+/* Version 50: moving tasks by hand on the week grid, and Move on a line of the plan */
+.wk-task { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.wk-task .wk-title { cursor: pointer; }
+.wk-grip { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+.wk-task:hover .wk-grip { background: var(--org-edge, var(--line)); }
+.wk-unfix { position: absolute; top: 2px; right: 4px; border: 0; background: var(--org-tint, var(--surface)); padding: 0 2px; font-size: 0.6875rem; line-height: 14px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.wk-small .wk-unfix { top: 0; }
+.wk-dragging { opacity: 0.35; }
+.wk-dragging-on, .wk-dragging-on * { cursor: grabbing !important; }
+.wk-ghost { position: absolute; left: 3px; right: 3px; z-index: 4; pointer-events: none; overflow: hidden; padding: 2px 6px; border-radius: var(--radius-ctl); background: var(--org-tint-strong, var(--fold-bg)); outline: 2px solid var(--org, var(--ink)); outline-offset: -2px; }
+.wk-ghost-time { font-size: 0.6875rem; line-height: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wk-ghost-title { font-size: 0.8125rem; line-height: 16px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.prow-menu { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--org-edge, var(--line)); }
+.prow-menu-name { font-size: var(--fs-quiet); color: var(--muted); }
+@media (max-width: 520px) { .prow-menu .btn.small { min-height: 40px; font-size: var(--fs-body); } }

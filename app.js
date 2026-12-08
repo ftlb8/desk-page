@@ -50,6 +50,9 @@
     planForm: null,    // the settings form of the Week view, kept between redraws
     planSettingsOpen: false,
     weekPage: 0,       // 0: the next 7 days, 1: the 7 after
+    wkDrag: false,     // true while a task block is being dragged on the week grid
+    wkShown: 0,
+    moveOpen: null,    // "taskId:start" of the plan line whose Move choices are open
     notes: [],
     openNotes: {},    // ids of long notes you opened in full
     noteAsk: null,    // id of the note you are being asked about deleting
@@ -1486,10 +1489,17 @@
       var pills = taskPills(e.task);
       if (risk && !pills.some(function (p) { return p.classList.contains("pill-risk"); })) pills.push(risk);
       pills.slice(0, 2).forEach(function (p) { st.appendChild(p); });
+      var mv = button("Move", "quiet prow-move", function () {
+        state.moveOpen = sameId(state.moveOpen, e.task.id + ":" + e.start) ? null : e.task.id + ":" + e.start;
+        render();
+      });
+      mv.setAttribute("aria-expanded", sameId(state.moveOpen, e.task.id + ":" + e.start) ? "true" : "false");
+      st.appendChild(mv);
     } else if (e.meeting.join_url && e.end > now && e.start - now < 15 * MINUTE) {
       st.appendChild(linkTo(e.meeting.join_url, "Join", "btn join small"));
     }
     row.appendChild(st);
+    if (isTask && sameId(state.moveOpen, e.task.id + ":" + e.start)) row.appendChild(moveMenu(e.task));
     return row;
   }
 
@@ -1573,8 +1583,211 @@
     var sub = isTask
       ? [durText((e.end - e.start) / MINUTE)].concat(e.slot.parts > 1 ? ["part " + e.slot.part + "/" + e.slot.parts] : [], e.slot.fixed ? ["fixed"] : [], e.task.due_on && daysFrom(e.task.due_on) >= 0 ? [duePill(e.task.due_on).text] : [])
       : [when];
-    node.appendChild(el("div", "wk-sub", sub.join(" · ")));
+    var subLine = el("div", "wk-sub", sub.join(" · "));
+    node.appendChild(subLine);
+    if (isTask) {
+      if (e.slot.fixed) {
+        var unfix = button("Unfix", "wk-unfix", function () { releaseTask(e.task); });
+        unfix.title = "Place automatically again";
+        unfix.setAttribute("aria-label", "Place automatically again: " + label);
+        node.appendChild(unfix);
+      }
+      node.addEventListener("pointerdown", function (ev) { weekDrag(ev, e, node, subLine, "move"); });
+      // One stretch can be made longer or shorter from its lower edge; a task in several parts is changed in its editor.
+      if (e.slot.parts === 1) {
+        var grip = el("div", "wk-grip");
+        grip.title = "Drag to change the time needed";
+        grip.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); weekDrag(ev, e, node, subLine, "size"); });
+        node.appendChild(grip);
+      }
+    }
     return node;
+  }
+
+  // ----- Moving tasks by hand -----
+  // Dragging a task on the week grid fixes it at the time you drop it on (a quarter of an hour at a time); the rest of
+  // the plan is made again around it. Dragging its lower edge changes the time it needs. Meetings cannot be moved:
+  // the Desk does not write to your calendars. With a mouse or pen only; on a touch screen use Move on the day's list.
+
+  var wkGeo = null; // set by weekGrid: where the minutes of a day sit on the grid, and its columns
+
+  function wkMinuteAt(y) {
+    var bands = wkGeo.bands;
+    for (var i = 0; i < bands.length; i++) {
+      var h = (bands[i].b - bands[i].a) / 60 * HOUR_PX;
+      if (y < bands[i].top + h || i === bands.length - 1) {
+        return Math.min(bands[i].b, bands[i].a + Math.max(0, y - bands[i].top) / HOUR_PX * 60);
+      }
+      if (y < bands[i + 1].top) return bands[i + 1].a; // on a break: the start of what follows
+    }
+    return 0;
+  }
+
+  function quarter(m) { return Math.round(m / 15) * 15; }
+
+  function taskMinutes(task) {
+    var m = Math.round(Number(task.est_minutes));
+    return isFinite(m) && m >= 5 ? m : 60;
+  }
+
+  // Fixes a task at a time, with an Undo that puts it back as it was.
+  function fixTaskAt(task, at) {
+    var before = { auto_schedule: task.auto_schedule !== false, pinned_at: task.pinned_at || null };
+    saveTask(task.id, { auto_schedule: false, pinned_at: new Date(at).toISOString() });
+    toast("Fixed at " + planDayLabel(at) + " " + clock(new Date(at)) + ". The rest was planned around it.", function () { saveTask(task.id, before); });
+  }
+
+  function releaseTask(task) {
+    var before = { auto_schedule: task.auto_schedule !== false, pinned_at: task.pinned_at || null };
+    saveTask(task.id, { auto_schedule: true, pinned_at: null });
+    toast("Placed automatically again.", function () { saveTask(task.id, before); });
+  }
+
+  function weekDrag(ev, e, node, subLine, mode) {
+    if (ev.button !== 0 || ev.pointerType === "touch" || !wkGeo || state.wkDrag) return;
+    if (mode === "move" && ev.target.closest && ev.target.closest("input, .wk-grip, .wk-unfix")) return;
+    var geo = wkGeo;
+    var x0 = ev.clientX, y0 = ev.clientY;
+    var grab = ev.clientY - node.getBoundingClientRect().top;
+    var est = taskMinutes(e.task);
+    var day0 = Plan.workDayOf(e.start, plannerSettings());
+    var startMin = (e.start - day0) / MINUTE;
+    var subWas = subLine.textContent;
+    var heightWas = node.style.height;
+    var active = false, ghost = null, target = null;
+
+    function move(pe) {
+      if (!active) {
+        if (Math.abs(pe.clientX - x0) + Math.abs(pe.clientY - y0) < 5) return;
+        active = true;
+        state.wkDrag = true;
+        document.body.classList.add("wk-dragging-on");
+        node.classList.add("wk-dragging");
+        if (mode === "move") {
+          ghost = el("div", "wk-ghost org org-" + e.task.space);
+          ghost.appendChild(el("div", "wk-ghost-time"));
+          ghost.appendChild(el("div", "wk-ghost-title", e.task.title));
+        }
+      }
+      pe.preventDefault();
+      if (mode === "move") {
+        // The column under the pointer, or the nearest one.
+        var at = 0, best = Infinity;
+        geo.cols.forEach(function (c, i) {
+          var r = c.getBoundingClientRect();
+          var d = pe.clientX < r.left ? r.left - pe.clientX : pe.clientX > r.right ? pe.clientX - r.right : 0;
+          if (d < best) { best = d; at = i; }
+        });
+        var col = geo.cols[at];
+        var m = quarter(wkMinuteAt(pe.clientY - col.getBoundingClientRect().top - grab));
+        var when = geo.days[at] + m * MINUTE;
+        var soonest = Math.ceil(Date.now() / (15 * MINUTE)) * 15 * MINUTE;
+        if (when < soonest) { when = soonest; m = (when - geo.days[at]) / MINUTE; }
+        var top = Math.round(geo.yMin(m));
+        ghost.style.top = top + "px";
+        ghost.style.height = Math.max(Math.round(geo.yMin(m + est)) - top - 2, 14) + "px";
+        ghost.firstChild.textContent = clock(new Date(when)) + " to " + clock(new Date(when + est * MINUTE));
+        if (ghost.parentNode !== col) col.appendChild(ghost);
+        target = { at: when };
+      } else {
+        var own = node.parentNode.getBoundingClientRect();
+        var end = quarter(wkMinuteAt(pe.clientY - own.top));
+        var len = Math.max(15, Math.min(960, end - startMin));
+        node.style.height = Math.max(Math.round(geo.yMin(startMin + len)) - Math.round(geo.yMin(startMin)) - 2, 12) + "px";
+        subLine.textContent = durText(len);
+        target = { est: len };
+      }
+    }
+
+    function finish(cancelled) {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", key, true);
+      if (!active) return;
+      // The click that ends a drag must not open the task.
+      var eat = function (ce) { ce.stopPropagation(); ce.preventDefault(); };
+      window.addEventListener("click", eat, true);
+      setTimeout(function () { window.removeEventListener("click", eat, true); }, 0);
+      state.wkDrag = false;
+      document.body.classList.remove("wk-dragging-on");
+      node.classList.remove("wk-dragging");
+      if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      if (cancelled || !target) {
+        node.style.height = heightWas;
+        subLine.textContent = subWas;
+        return;
+      }
+      if (mode === "move") {
+        if (target.at === e.start && e.slot.fixed) return;
+        fixTaskAt(e.task, target.at);
+      } else if (target.est !== est) {
+        saveTask(e.task.id, { est_minutes: target.est });
+        toast("Time needed: " + durText(target.est) + ".", function () { saveTask(e.task.id, { est_minutes: est }); });
+      } else {
+        node.style.height = heightWas;
+        subLine.textContent = subWas;
+      }
+    }
+    function up() { finish(false); }
+    function cancel() { finish(true); }
+    function key(ke) { if (ke.key === "Escape") { ke.preventDefault(); finish(true); } }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", key, true);
+  }
+
+  // Move, on a line of the day's plan: the next free times that hold the task, not before tomorrow or next week
+  // (it stays placed automatically), a time of your own, and back to automatic for a task you fixed.
+  function moveChoices(task) {
+    var s = plannerSettings();
+    var need = taskMinutes(task) * MINUTE;
+    var mine = (state.plan.when[task.id] || [])[0];
+    var out = [];
+    var seen = {};
+    state.plan.free.forEach(function (f) {
+      if (out.length >= 3 || f.end - f.start < need || seen[f.day]) return;
+      if (mine && f.start <= mine.start) return; // only later than where it is now
+      seen[f.day] = true;
+      out.push({ label: planDayLabel(f.start) + " " + clock(new Date(f.start)), run: function () { fixTaskAt(task, f.start); } });
+    });
+    var today = Plan.workDayOf(Date.now(), s);
+    var after = function (label, day) {
+      out.push({ label: label, run: function () {
+        var before = { start_on: task.start_on || null, auto_schedule: task.auto_schedule !== false, pinned_at: task.pinned_at || null };
+        saveTask(task.id, { start_on: Plan.dayKey(day), auto_schedule: true, pinned_at: null });
+        toast("Not before " + dayWords(day) + ". It is still placed automatically.", function () { saveTask(task.id, before); });
+      } });
+    };
+    var next = null, monday = null;
+    for (var n = 1; n <= 14 && (!next || !monday); n++) {
+      var d = Plan.addDays(today, n);
+      var dow = new Date(d).getDay();
+      if (!next && s.days.indexOf(dow) !== -1) next = d;
+      if (!monday && dow === 1) monday = d;
+    }
+    if (next) after("Not before " + dayWords(next), next);
+    if (monday && monday !== next) after("Not before next Monday", monday);
+    out.push({ label: "Pick a time…", run: function () { openTask(task); } });
+    if (task.auto_schedule === false) out.push({ label: "Place automatically again", run: function () { releaseTask(task); } });
+    return out;
+  }
+
+  // "tomorrow", "Thu 10": a day inside a sentence.
+  function dayWords(day) {
+    var label = planDayLabel(day + 12 * 60 * MINUTE);
+    return label === "Tomorrow" || label === "Today" ? label.toLowerCase() : label;
+  }
+
+  function moveMenu(task) {
+    var box = el("div", "prow-menu");
+    box.appendChild(el("span", "prow-menu-name", "Move to"));
+    moveChoices(task).forEach(function (c) {
+      box.appendChild(button(c.label, "btn small", function () { state.moveOpen = null; c.run(); }));
+    });
+    box.appendChild(button("Cancel", "quiet", function () { state.moveOpen = null; render(); }));
+    return box;
   }
 
   function weekGrid(days, now) {
@@ -1618,6 +1831,7 @@
       head.appendChild(el("span", "wk-dom", String(d.getDate())));
       grid.appendChild(head);
     });
+    var cols = [];
     var gutter = el("div", "wk-gutter");
     gutter.style.height = total + "px";
     bands.forEach(function (b) {
@@ -1630,6 +1844,7 @@
     grid.appendChild(gutter);
     days.forEach(function (d0, i) {
       var col = el("div", "wk-col" + (d0 === today ? " is-today" : ""));
+      cols.push(col);
       col.style.height = total + "px";
       bands.forEach(function (b, bi) {
         for (var m = b.a + 60; m < b.b; m += 60) {
@@ -1667,6 +1882,7 @@
       grid.appendChild(col);
     });
     wrap.appendChild(grid);
+    wkGeo = { yMin: yMin, bands: bands, total: total, days: days, cols: cols };
     return wrap;
   }
 
@@ -1826,6 +2042,7 @@
     var box = $("week-body");
     if (!box) return 0;
     if (state.view !== "week") { box.textContent = ""; return 0; }
+    if (state.wkDrag) return state.wkShown || 0; // a block is in your hand: the grid stays as it is until you let go
     box.textContent = "";
     var now = Date.now();
     var s = plannerSettings();
@@ -1899,6 +2116,7 @@
     var formKey = JSON.stringify(s);
     if (!state.planForm || state.planForm.key !== formKey) state.planForm = { key: formKey, node: plannerSettingsForm() };
     box.appendChild(state.planForm.node);
+    state.wkShown = shown;
     return shown;
   }
 
