@@ -150,6 +150,10 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
 - Files attached to a Slack message are not stored by the Desk (`messages` has no column for them), so they cannot be
   listed yet.
 
+## Version 65
+
+- A web address written in a task's summary or notes is a link that opens in a new tab (shown as the site's name with an arrow).
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

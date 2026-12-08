@@ -550,6 +550,27 @@
     return a;
   }
 
+  // v65: a paragraph of your own text (a task's summary or notes) in which web addresses are links that open.
+  function linkedText(className, text) {
+    var node = el("p", className);
+    var str = String(text === undefined || text === null ? "" : text);
+    var re = /https?:\/\/[^\s<>"']+/g;
+    var last = 0, m;
+    while ((m = re.exec(str))) {
+      var raw = m[0].replace(/[.,;:!?)\]]+$/, "");
+      var href = F.safeUrl(raw);
+      if (!href) continue;
+      if (m.index > last) node.appendChild(document.createTextNode(str.slice(last, m.index)));
+      var a = linkTo(href, F.host(href) + " \u2197", "chip");
+      a.title = href;
+      node.appendChild(a);
+      last = m.index + raw.length;
+      re.lastIndex = last;
+    }
+    if (last < str.length) node.appendChild(document.createTextNode(str.slice(last)));
+    return node;
+  }
+
   function appendTokens(parent, tokens) {
     tokens.forEach(function (t) {
       if (t.t === "link") {
@@ -1508,7 +1529,7 @@
     var box = sect("Summary");
     var editing = state.sumEdit && sameId(state.sumEdit.id, task.id);
     if (!editing) {
-      box.appendChild(el("p", "gist pre", task.context || "Nothing written yet."));
+      box.appendChild(linkedText("gist pre", task.context || "Nothing written yet."));
       box.appendChild(button(task.context ? "Edit" : "Write one", "quiet", function () { state.sumEdit = { id: task.id, text: task.context || "" }; render(); }));
       return box;
     }
@@ -5074,9 +5095,9 @@
       any = true;
       if (lay) {
         var ctx = sect("Summary");
-        ctx.appendChild(el("p", "gist pre", task.context));
+        ctx.appendChild(linkedText("gist pre", task.context));
         box.appendChild(ctx);
-      } else box.appendChild(el("p", "gist pre", task.context));
+      } else box.appendChild(linkedText("gist pre", task.context));
     }
     // Where the task came from, right under its background: the message it was made from, in a fold, with its link.
     var sourced = taskSourceNodes(task);
@@ -5099,9 +5120,9 @@
       any = true;
       if (lay) {
         var notesBox = sect("Notes");
-        notesBox.appendChild(el("p", "gist pre", task.notes));
+        notesBox.appendChild(linkedText("gist pre", task.notes));
         box.appendChild(notesBox);
-      } else { box.appendChild(label("Notes")); box.appendChild(el("p", "gist pre", task.notes)); }
+      } else { box.appendChild(label("Notes")); box.appendChild(linkedText("gist pre", task.notes)); }
     }
     var links = (Array.isArray(task.links) ? task.links : []).map(function (l) {
       var href = l && l.url ? F.safeUrl(l.url) : null;
