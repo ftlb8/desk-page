@@ -219,6 +219,18 @@
     var today = midnight(firstDay);
     var byRank = order(today);
 
+    // 1b. Urgent tasks come next: each takes the earliest time that holds it, ahead of the protected block and of
+    // everything that is not urgent, so marking a task urgent moves other tasks later; it does not wait for a gap.
+    var urgentFirst = auto.filter(function (t) { return !!t.urgent; }).sort(byRank);
+    auto = auto.filter(function (t) { return !t.urgent; });
+    urgentFirst.forEach(function (t) {
+      var notBefore = t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0;
+      var m = minutesOf(t);
+      var pieces = take(free, m, notBefore, m <= WHOLE, gap) || (m <= WHOLE ? null : take(free, m, notBefore, true, gap));
+      if (!pieces) { unplaced.push(t); if (t.due_on) risk[t.id] = t.deadline_hard ? "hard" : "soft"; return; }
+      put(t, pieces, { block: inBlock(t) });
+    });
+
     // 2. The protected block: the first block_minutes of each working day's free time, for the block project.
     var blockTasks = s.block_minutes > 0 ? auto.filter(inBlock).sort(byRank) : [];
     var general = auto.filter(function (t) { return blockTasks.indexOf(t) === -1; });

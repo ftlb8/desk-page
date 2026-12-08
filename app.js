@@ -53,6 +53,12 @@
     wkDrag: false,     // true while a task block is being dragged on the week grid
     wkShown: 0,
     moveOpen: null,    // "taskId:start" of the plan line whose Move choices are open
+    dueAsk: null,      // { id, to }: a due date that cannot move is about to be changed
+    sumEdit: null,     // { id, text } while a task's summary is being rewritten in place
+    startIt: {},       // task id -> { kind, text, error }: what you chose under Start it
+    ctx: {},           // item id -> { loading, rows, mode, error }: the conversation around its message
+    ctxOpen: {},       // item ids whose conversation fold is open
+    ctxMore: {},       // item ids for which earlier messages were asked for
     notes: [],
     openNotes: {},    // ids of long notes you opened in full
     noteAsk: null,    // id of the note you are being asked about deleting
@@ -492,7 +498,7 @@
   }
 
   function taskParts(task) {
-    var parts = [task.title, task.context, task.notes, projectName(task)];
+    var parts = [task.title, task.context, task.notes, projectName(task), task.asked_by];
     if (task.urgent && task.status === "open") parts.push("urgent");
     (Array.isArray(task.steps) ? task.steps : []).forEach(function (x) { parts.push(x && x.text); });
     (Array.isArray(task.links) ? task.links : []).forEach(function (x) { parts.push(x && x.label); });
@@ -584,7 +590,7 @@
   // The places drawn as separate cards with labelled boxes when opened: the Inbox, the Tasks list and the Today blocks that hold
   // inbox items and tasks.
   function isCard(where) {
-    return where === "inbox" || where === "tasks" || where === "today";
+    return where === "inbox" || where === "tasks" || where === "today" || where === "week";
   }
 
   // A labelled box inside an opened inbox item, task or project (the card layout). The text is the small label on top; null when the
@@ -1317,7 +1323,577 @@
     restoreDraftFocus(typing);
     restoreKeyFocus(keyFocus);
     restoreKeepFocus(keepFocus);
+    drawPageStart(); // the task page's Start it follows what the Desk is doing
     applySpot(); // v46: the highlight survives a redraw
+  }
+
+  // ---------- The task, opened: why it is on your list, its due date, its details, and Start it ----------
+
+  function firstName(name) {
+    return String(name || "").replace(/\s*★$/, "").trim().split(/\s+/)[0] || "";
+  }
+
+  // Who asked for a task: what you typed on the task page, else the author of the message it was made from, else the
+  // meeting it came out of. { name, lead, tail } for "<lead><name><tail>", or null.
+  function askedParts(task) {
+    if (trimmed(task.asked_by)) return { lead: "", name: trimmed(task.asked_by), tail: " asked" };
+    var from = sourceItemOf(task.source_item_id);
+    if (!from) return null;
+    if (fromNotes(from)) {
+      var src = sourcesOf(from)[0];
+      var title = src ? String(src.label || "").replace(/^(granola|notion|google docs?|notes)\s*:\s*/i, "").trim() : "";
+      return title ? { lead: "from ", name: title, tail: "" } : null;
+    }
+    var m = from.messages;
+    if (!m || m.author_is_me) return null;
+    var n = firstName(authorLabel(from));
+    return n && n !== "Someone" ? { lead: "", name: n, tail: " asked" } : null;
+  }
+
+  function askedNode(task) {
+    var a = askedParts(task);
+    if (!a) return null;
+    var node = el("span", "asked");
+    if (a.lead) node.appendChild(document.createTextNode(a.lead));
+    node.appendChild(el("strong", null, a.name));
+    if (a.tail) node.appendChild(document.createTextNode(a.tail));
+    return node;
+  }
+
+  function dayPlus(n, from) {
+    var d = from ? new Date(from + "T12:00:00") : new Date();
+    d.setDate(d.getDate() + n);
+    return localDay(d);
+  }
+
+  function dayName(day) {
+    var n = daysFrom(day);
+    var d = new Date(day + "T12:00:00");
+    if (n === 0) return "today";
+    if (n === 1) return "tomorrow";
+    return d.toLocaleDateString([], { weekday: "short" }) + " " + shortDate(d);
+  }
+
+  var ORDINALS = ["", "first", "second", "third", "fourth", "fifth"];
+
+  // The quick choices for a due date: today, tomorrow, the two working days after, and a week on.
+  function dueChoices(current) {
+    var s = plannerSettings();
+    var out = [{ label: "Today", day: dayPlus(0) }, { label: "Tomorrow", day: dayPlus(1) }];
+    for (var n = 2; n <= 9 && out.length < 4; n++) {
+      var day = dayPlus(n);
+      var d = new Date(day + "T12:00:00");
+      if (s.days.indexOf(d.getDay()) === -1) continue;
+      out.push({ label: d.toLocaleDateString([], { weekday: "short" }) + " " + d.getDate(), day: day });
+    }
+    out.push({ label: "+1 week", day: dayPlus(7, current && current >= dayPlus(0) ? current : null) });
+    return out;
+  }
+
+  // Saves a new due date. Moving it later counts as a slip (the database counts it); the note says so and has an Undo.
+  function applyDue(task, to) {
+    var before = { due_on: task.due_on || null, slips: task.slips || 0, first_due_on: task.first_due_on || null };
+    var later = !!(before.due_on && to && to > before.due_on);
+    state.dueAsk = null;
+    saveTask(task.id, { due_on: to || null });
+    var text;
+    if (!to) text = "Due date removed.";
+    else if (later) {
+      var nth = before.slips + 1;
+      text = "Due date moved from " + dayName(before.due_on) + " to " + dayName(to) + ". That is the " + (ORDINALS[nth] || nth + "th") + " time this task has slipped.";
+    } else text = "Due " + dayName(to) + ".";
+    toast(text, function () { saveTask(task.id, before); });
+  }
+
+  // A due date that cannot move is not changed without a second, deliberate click.
+  function changeDue(task, to) {
+    to = to || null;
+    if ((task.due_on || null) === to) return;
+    if (task.deadline_hard && task.due_on) { state.dueAsk = { id: task.id, to: to }; render(); return; }
+    applyDue(task, to);
+  }
+
+  function dueBox(task) {
+    var box = sect("Due", "sect-due");
+    var top = el("div", "due-top");
+    var date = document.createElement("input");
+    date.type = "date";
+    date.className = "due-date";
+    date.value = task.due_on || "";
+    date.setAttribute("aria-label", "Due date");
+    date.setAttribute("data-keep", "due-" + task.id);
+    date.addEventListener("change", function () { changeDue(task, date.value); });
+    top.appendChild(date);
+    var note = task.deadline_hard ? "cannot move" : task.slips ? "slipped " + (task.slips === 1 ? "once" : task.slips + " times") : task.due_on ? "can move" : "no due date";
+    top.appendChild(el("span", "fine due-note" + (task.deadline_hard ? " att-soon" : ""), note));
+    box.appendChild(top);
+    var chips = el("div", "due-chips");
+    dueChoices(task.due_on).forEach(function (c) {
+      var b = button(c.label, "filter small" + (task.due_on === c.day ? " on" : ""), function () { changeDue(task, c.day); });
+      b.setAttribute("aria-pressed", task.due_on === c.day ? "true" : "false");
+      chips.appendChild(b);
+    });
+    box.appendChild(chips);
+    var ask = state.dueAsk && sameId(state.dueAsk.id, task.id) ? state.dueAsk : null;
+    if (ask) {
+      var warn = el("div", "due-warn");
+      warn.setAttribute("role", "alertdialog");
+      warn.setAttribute("aria-label", "Move a due date that cannot move");
+      warn.appendChild(el("p", "due-warn-title", "This due date was marked as one that cannot move."));
+      warn.appendChild(el("p", "due-warn-text", ask.to ? "You are moving it from " + dayName(task.due_on) + " to " + dayName(ask.to) + "." : "You are removing it (it is " + dayName(task.due_on) + ")."));
+      var acts = el("div", "actions");
+      acts.appendChild(button("Keep " + dayName(task.due_on), "primary small", function () { state.dueAsk = null; render(); }));
+      acts.appendChild(button(ask.to ? "Move it to " + dayName(ask.to) : "Remove it", "btn small danger", function () { applyDue(task, ask.to); }));
+      warn.appendChild(acts);
+      box.appendChild(warn);
+    }
+    var plan = el("div", "due-plan");
+    var when = el("div", "due-when");
+    when.appendChild(el("span", "fine", "Planned"));
+    var planned = planWhenText(task);
+    var line = el("span", "due-slot", planned || (task.auto_schedule === false ? "Not on the calendar" : "Not placed yet"));
+    when.appendChild(line);
+    plan.appendChild(when);
+    var need = el("div", "due-need");
+    need.appendChild(el("span", "fine", "Time needed"));
+    var step = el("span", "stepper");
+    var cur = taskMinutes(task);
+    var ladder = EST_CHOICES.indexOf(cur) === -1 ? EST_CHOICES.concat([cur]).sort(function (a, b) { return a - b; }) : EST_CHOICES;
+    var at = ladder.indexOf(cur);
+    var less = button("−", "stepper-b", function () { if (at > 0) saveTask(task.id, { est_minutes: ladder[at - 1] }); });
+    less.setAttribute("aria-label", "Less time");
+    less.disabled = at <= 0;
+    var more = button("+", "stepper-b", function () { if (at < ladder.length - 1) saveTask(task.id, { est_minutes: ladder[at + 1] }); });
+    more.setAttribute("aria-label", "More time");
+    more.disabled = at >= ladder.length - 1;
+    step.appendChild(less);
+    step.appendChild(el("span", "stepper-v", durText(cur)));
+    step.appendChild(more);
+    need.appendChild(step);
+    plan.appendChild(need);
+    box.appendChild(plan);
+    return box;
+  }
+
+  function detailsBox(task) {
+    var box = sect("Details", "sect-details");
+    var pid = "tk-project-" + task.id, sid = "tk-section-" + task.id;
+    var r1 = el("div", "det-row");
+    var l1 = el("label", "fine", "Project");
+    l1.htmlFor = pid;
+    var pick = document.createElement("select");
+    pick.id = pid;
+    var none = el("option", null, "No project");
+    none.value = "";
+    pick.appendChild(none);
+    addProjectOptions(pick, task.space);
+    pick.value = task.project_id === null || task.project_id === undefined ? "" : String(task.project_id);
+    pick.addEventListener("change", function () { saveTask(task.id, { project_id: pick.value ? Number(pick.value) : null }); });
+    r1.appendChild(l1); r1.appendChild(pick);
+    box.appendChild(r1);
+    var r2 = el("div", "det-row");
+    var l2 = el("label", "fine", "Section");
+    l2.htmlFor = sid;
+    var when = document.createElement("select");
+    when.id = sid;
+    HORIZONS.forEach(function (h) {
+      var o = el("option", null, h.label);
+      o.value = h.id;
+      o.selected = horizonOf(task) === h.id;
+      when.appendChild(o);
+    });
+    when.addEventListener("change", function () { saveTask(task.id, { horizon: when.value }); });
+    r2.appendChild(l2); r2.appendChild(when);
+    box.appendChild(r2);
+    var urgentBox = el("label", "task-urgent");
+    var urgentTick = document.createElement("input");
+    urgentTick.type = "checkbox";
+    urgentTick.checked = !!task.urgent;
+    urgentTick.addEventListener("change", function () { saveTask(task.id, { urgent: urgentTick.checked }); });
+    urgentBox.appendChild(urgentTick);
+    urgentBox.appendChild(document.createTextNode(" Urgent"));
+    box.appendChild(urgentBox);
+    return box;
+  }
+
+  // The summary can be rewritten where it stands.
+  function summaryBox(task) {
+    var box = sect("Summary");
+    var editing = state.sumEdit && sameId(state.sumEdit.id, task.id);
+    if (!editing) {
+      box.appendChild(el("p", "gist pre", task.context || "Nothing written yet."));
+      box.appendChild(button(task.context ? "Edit" : "Write one", "quiet", function () { state.sumEdit = { id: task.id, text: task.context || "" }; render(); }));
+      return box;
+    }
+    var area = document.createElement("textarea");
+    area.className = "sum-edit";
+    area.rows = 5;
+    area.maxLength = 4000;
+    area.value = state.sumEdit.text;
+    area.setAttribute("aria-label", "Summary");
+    area.setAttribute("data-keep", "sum-" + task.id);
+    area.addEventListener("input", function () { state.sumEdit.text = area.value; });
+    box.appendChild(area);
+    var acts = el("div", "actions");
+    acts.appendChild(button("Save", "primary small", function () {
+      var text = trimmed(state.sumEdit.text) || null;
+      state.sumEdit = null;
+      saveTask(task.id, { context: text });
+    }));
+    acts.appendChild(button("Cancel", "btn small subtle", function () { state.sumEdit = null; render(); }));
+    box.appendChild(acts);
+    return box;
+  }
+
+  // ----- The conversation around the message a task was made from -----
+  // The whole thread when the message sits in one; otherwise the messages just before it in the same channel or
+  // direct message. Read from the Desk's own store when the fold is first opened.
+
+  var CTX_BEFORE = 8;
+
+  async function loadContext(item) {
+    var m = item.messages;
+    var entry = { loading: true, rows: null, mode: "", error: "" };
+    state.ctx[item.id] = entry;
+    render();
+    try {
+      var cols = "id, channel_id, thread_ts, ts, author_id, author_name, author_is_me, body, subject, occurred_at, source";
+      var key = m.thread_ts || m.ts;
+      var rows = [];
+      if (key) {
+        var th = await sb.from("messages").select(cols).eq("space", item.space).eq("channel_id", m.channel_id)
+          .or('thread_ts.eq."' + key + '",ts.eq."' + key + '"').order("occurred_at", { ascending: true }).limit(80);
+        if (th.error) throw new Error(th.error.message);
+        rows = th.data || [];
+      }
+      if (rows.length > 1) entry.mode = "thread";
+      else {
+        var before = await sb.from("messages").select(cols).eq("space", item.space).eq("channel_id", m.channel_id)
+          .lt("occurred_at", m.occurred_at).order("occurred_at", { ascending: false }).limit(state.ctxMore[item.id] ? 40 : CTX_BEFORE);
+        if (before.error) throw new Error(before.error.message);
+        rows = (before.data || []).reverse();
+        entry.mode = "before";
+      }
+      // Names of the people in it that the page does not know yet.
+      var need = {};
+      rows.forEach(function (r) { if (r.author_id && !r.author_is_me && !state.people[item.space + ":" + r.author_id]) need[r.author_id] = true; });
+      var ids = Object.keys(need);
+      if (ids.length && m.source !== "gmail") {
+        var who = await sb.from("people").select("space, slack_user_id, name, is_vip, is_key").eq("space", item.space).in("slack_user_id", ids.slice(0, 150));
+        if (!who.error) (who.data || []).forEach(function (p) { state.people[p.space + ":" + p.slack_user_id] = p; });
+      }
+      entry.rows = rows;
+    } catch (err) {
+      entry.error = "The conversation could not be read: " + (err && err.message ? err.message : "unknown error");
+    }
+    entry.loading = false;
+    render();
+  }
+
+  function contextFold(item) {
+    var m = item.messages;
+    if (!m || fromNotes(item) || !m.channel_id || !m.occurred_at) return null;
+    var entry = state.ctx[item.id];
+    var fold = el("details", "message ctx-fold");
+    fold.open = !!state.ctxOpen[item.id];
+    var head = "The conversation around it";
+    if (entry && entry.rows) head = entry.mode === "thread" ? "The thread · " + entry.rows.length + " messages" : entry.rows.length ? "The " + entry.rows.length + " messages before it" : "Nothing before it is stored";
+    fold.appendChild(el("summary", null, head));
+    fold.addEventListener("toggle", function () {
+      state.ctxOpen[item.id] = fold.open;
+      if (fold.open && !state.ctx[item.id]) loadContext(item);
+    });
+    var inner = foldIn(fold);
+    if (!entry || entry.loading) { inner.appendChild(el("p", "fine", "Reading the conversation...")); return fold; }
+    if (entry.error) { inner.appendChild(el("p", "error", entry.error)); return fold; }
+    var email = m.source === "gmail";
+    if (entry.mode === "before" && entry.rows.length >= CTX_BEFORE && !state.ctxMore[item.id]) {
+      inner.appendChild(button("Show earlier messages", "quiet", function () { state.ctxMore[item.id] = true; loadContext(item); }));
+    }
+    entry.rows.forEach(function (r) {
+      var mine = String(r.ts || "") === String(m.ts || "") && r.occurred_at === m.occurred_at;
+      var line = el("div", "ctx-msg" + (mine ? " is-this" : ""));
+      var d = new Date(r.occurred_at);
+      line.appendChild(el("span", "ctx-when", d.toLocaleDateString([], { weekday: "short", day: "numeric" }) + ", " + clock(d)));
+      var body = el("div", "ctx-body");
+      var p = state.people[item.space + ":" + r.author_id];
+      var name = r.author_is_me ? "You" : email ? String(r.author_name || r.author_id || "Someone") : (p && p.name ? p.name : r.author_name || "Someone");
+      body.appendChild(el("strong", "ctx-who", firstName(name) || name));
+      if (mine) body.appendChild(el("span", "ctx-tag", "this task"));
+      var text = el("div", "body");
+      if (email) appendBlocks(text, F.emailBlocks(F.cleanEmail(r.body).text));
+      else appendBlocks(text, F.slackBlocks(r.body, {
+        me: (state.accounts[item.space] || {}).slack_user_id || "",
+        person: function (id) { var x = state.people[item.space + ":" + id]; return x && x.name ? x.name : null; },
+        channel: function (id) { var c = state.channels[item.space + ":" + id]; return c && c.name ? c.name : null; },
+      }));
+      body.appendChild(text);
+      line.appendChild(body);
+      inner.appendChild(line);
+    });
+    if (entry.mode === "before" && !entry.rows.length) inner.appendChild(el("p", "fine", "The Desk has no earlier message from this conversation."));
+    return fold;
+  }
+
+  // "Why this is on your list": the message or meeting the task was made from, in full, and the conversation around it.
+  function whyNodes(task) {
+    var from = sourceItemOf(task.source_item_id);
+    if (!from) return [];
+    var out = taskSourceNodes(task);
+    // The original message is shown open here: it is the context, not an extra.
+    out.forEach(function (n) { if (n.tagName === "DETAILS") n.open = true; });
+    var ctx = contextFold(from);
+    if (ctx) out.push(ctx);
+    return out;
+  }
+
+  // ----- Start it -----
+  // One section for every way the Desk can help you begin: pick what you want made, say the details, press Prepare.
+  // A reply is prepared as a draft (sent only on your click); a plan goes to Work. Creating the Google file itself
+  // is not built yet: for a doc or a sheet the Desk prepares the content and says so.
+
+  var START_KINDS = [
+    { id: "reply", label: "Draft a reply" },
+    { id: "doc", label: "Create a doc" },
+    { id: "sheet", label: "Create a sheet" },
+    { id: "plan", label: "Write a plan" },
+  ];
+
+  function startChoice(task) {
+    if (!state.startIt[task.id]) state.startIt[task.id] = { kind: "", text: "", error: "" };
+    return state.startIt[task.id];
+  }
+
+  function prepareStart(task) {
+    var c = startChoice(task);
+    var text = trimmed(c.text);
+    c.error = "";
+    if (!c.kind) { c.error = "Choose what you want first: a reply, a doc, a sheet or a plan."; render(); return; }
+    if (c.kind === "reply") {
+      runInstruct("task", task.id, "Draft a reply." + (text ? " " + text : ""));
+      return;
+    }
+    if ((c.kind === "doc" || c.kind === "sheet") && !text) { c.error = "Say what the " + c.kind + " should contain."; render(); return; }
+    var note = text;
+    if (c.kind === "doc") note = "What I want at the end is a Google Doc. It should contain: " + text + " You cannot create the file yet, so write its complete content in the result, ready for me to paste.";
+    if (c.kind === "sheet") note = "What I want at the end is a Google Sheet. It should have: " + text + " You cannot create the file yet, so give the complete table in the result (tabs, columns and rows), ready for me to paste.";
+    planTask(task.id, plannedRunOf(task.id), note);
+    if (c.kind !== "plan") toast("The Desk cannot create the " + c.kind + " itself yet. It is planning the content for you to paste.", null);
+    c.text = "";
+    render();
+  }
+
+  function startItBox(task, where) {
+    var c = startChoice(task);
+    var key = startKey("task", task.id);
+    var st = insState(key);
+    var busy = st.busy || !!state.runBusy[taskKey(task.id)];
+    var box = el("div", "start-it");
+    var kinds = el("div", "start-kinds");
+    START_KINDS.forEach(function (k) {
+      var b = button(k.label, "btn" + (c.kind === k.id ? " on" : ""), function () { c.kind = c.kind === k.id ? "" : k.id; c.error = ""; render(); });
+      b.setAttribute("aria-pressed", c.kind === k.id ? "true" : "false");
+      kinds.appendChild(b);
+    });
+    box.appendChild(kinds);
+    var fid = "start-" + where + "-" + task.id;
+    var lab = el("label", "fine start-label", "Give it the details: what it should contain and where the data comes from");
+    lab.htmlFor = fid;
+    box.appendChild(lab);
+    var area = document.createElement("textarea");
+    area.id = fid;
+    area.className = "start-text";
+    area.rows = 3;
+    area.maxLength = INSTRUCT_MAX;
+    area.value = c.text;
+    area.readOnly = busy;
+    area.setAttribute("data-keep", fid);
+    area.addEventListener("input", function () { c.text = area.value; });
+    box.appendChild(area);
+    var line = el("div", "start-go");
+    var go = button(busy ? "Preparing..." : "Prepare", "primary", function () { prepareStart(task); });
+    go.disabled = busy;
+    line.appendChild(go);
+    line.appendChild(el("span", "fine", c.kind === "doc" || c.kind === "sheet"
+      ? "The Desk cannot create the file yet: it prepares the content for you to paste."
+      : "Nothing is sent or changed without your click."));
+    box.appendChild(line);
+    if (c.error || st.error) {
+      var bad = el("p", "error", c.error || st.error);
+      bad.setAttribute("role", "alert");
+      box.appendChild(bad);
+    }
+    if (st.answer) instructAnswer(box, "task", task.id, where, st);
+    var run = activeRunOf(task.id) || plannedRunOf(task.id);
+    if (run) {
+      var note = el("p", "fine start-run");
+      note.appendChild(document.createTextNode(run.status === "planned" ? "A plan is written for this task. " : "The Desk is working on this task. "));
+      note.appendChild(button(run.status === "planned" ? "Show it" : "Open it in Work", "quiet", function () {
+        if ($("task-dialog").open) $("task-dialog").close();
+        if (run.status === "planned") { state.planOpen[task.id] = true; goToTask(task); } else goToRun(run);
+      }));
+      box.appendChild(note);
+    }
+    return box;
+  }
+
+  // The task opened in a list: context on the left, doing on the right.
+  function taskCard(task, row, where, extra) {
+    var open = task.status === "open";
+    var box = el("div", "fold-body task-open tcard");
+    if (extra && extra.length) {
+      var tags = el("p", "fine task-tags");
+      extra.forEach(function (x, i) { if (i) tags.appendChild(document.createTextNode(" · ")); tags.appendChild(x); });
+      box.appendChild(tags);
+    }
+    var late = lateNote(task);
+    if (late) box.appendChild(el("p", "trow-late", late));
+    var grid = el("div", "tcard-grid");
+    var main = el("div", "tcard-main");
+    var rail = el("div", "tcard-rail");
+    var why = whyNodes(task);
+    if (why.length) {
+      var whyBox = sect("Why this is on your list", "sect-why");
+      why.forEach(function (n) { whyBox.appendChild(n); });
+      main.appendChild(whyBox);
+    }
+    main.appendChild(summaryBox(task));
+    if (open) {
+      var startBox = sect("Start it", "sect-start");
+      startBox.appendChild(startItBox(task, where));
+      main.appendChild(startBox);
+    }
+    if (open) {
+      rail.appendChild(dueBox(task));
+      rail.appendChild(detailsBox(task));
+    }
+    var actions = el("div", "actions tcard-acts");
+    if (open) actions.appendChild(button("Done", "primary", function () { finishTask(task, row); }));
+    actions.appendChild(button("Open the task page", "btn", function () { openTask(task); }));
+    if (open) actions.appendChild(button("Drop", "btn subtle", function () {
+      saveTask(task.id, { status: "dropped", done_at: new Date().toISOString() });
+      toast("Task dropped.", function () { saveTask(task.id, { status: "open", done_at: null }); });
+    }));
+    rail.appendChild(actions);
+    var steps = Array.isArray(task.steps) ? task.steps : [];
+    rail.appendChild(el("p", "fine tcard-more", (steps.length ? steps.filter(function (x) { return x && x.done; }).length + " of " + steps.length + " steps done. " : "") + "Steps, notes, documents and history are on the task page."));
+    grid.appendChild(main);
+    grid.appendChild(rail);
+    box.appendChild(grid);
+    return box;
+  }
+
+  // ----- The task page: the parts the editor does not hold as plain fields -----
+
+  function drawPageStart() {
+    var dialog = $("task-dialog");
+    if (!dialog.open || !draft || !draft.id) return;
+    var task = state.tasks.filter(function (t) { return sameId(t.id, draft.id); })[0];
+    var box = $("td-start");
+    box.textContent = "";
+    $("td-start-box").hidden = !task || task.status !== "open";
+    if (task && task.status === "open") box.appendChild(startItBox(task, "page"));
+    drawPageMade(task);
+  }
+
+  function drawPageMade(task) {
+    var made = $("td-made");
+    made.textContent = "";
+    var runs = task ? runsOfTask(task.id) : [];
+    runs.forEach(function (run) {
+      var line = el("div", "td-link");
+      line.appendChild(el("span", "kind", run.status === "planned" ? "Plan" : RUN_ACTIVE[run.status] ? "Working" : "Result"));
+      line.appendChild(button(run.title || "Work on this task", "ref", function () {
+        $("task-dialog").close();
+        if (run.status === "planned") { state.planOpen[task.id] = true; goToTask(task); } else goToRun(run);
+      }));
+      made.appendChild(line);
+      (Array.isArray(run.outputs) ? run.outputs : []).forEach(function (o) {
+        var href = o && typeof o.url === "string" ? httpsLink(o.url.trim()) : null;
+        if (!href) return;
+        var l = el("div", "td-link");
+        l.appendChild(el("span", "kind", "File"));
+        l.appendChild(linkTo(href, (typeof o.label === "string" && o.label.trim() ? o.label.trim() : F.host(href)) + " ↗", "chip"));
+        made.appendChild(l);
+      });
+    });
+    if (!runs.length) made.appendChild(el("p", "empty", "Nothing yet. What the Desk prepares for this task is listed here."));
+  }
+
+  function drawPageDueChips() {
+    var box = $("td-due-chips");
+    box.textContent = "";
+    var cur = $("td-due").value || null;
+    dueChoices(cur).forEach(function (c) {
+      var b = button(c.label, "filter small" + (cur === c.day ? " on" : ""), function () { $("td-due").value = c.day; drawPageDueChips(); });
+      b.setAttribute("aria-pressed", cur === c.day ? "true" : "false");
+      box.appendChild(b);
+    });
+    if (cur) box.appendChild(button("No date", "quiet", function () { $("td-due").value = ""; drawPageDueChips(); }));
+  }
+
+  function historyLines(task) {
+    var out = [];
+    var day = function (iso) { return shortDate(new Date(iso)); };
+    var from = sourceItemOf(task.source_item_id);
+    if (task.created_at) out.push({ when: day(task.created_at), text: from ? (fromNotes(from) ? "Made from a meeting" : "Made from a message" + (askedParts(task) && !trimmed(task.asked_by) ? " by " + askedParts(task).name : "")) : "Added by you" });
+    if (task.first_due_on && task.slips) out.push({ when: shortDate(new Date(task.first_due_on + "T12:00:00")), text: "First due date. Moved later " + (task.slips === 1 ? "once" : task.slips + " times") + " since." });
+    runsOfTask(task.id).slice().reverse().forEach(function (run) {
+      out.push({ when: day(run.created_at), text: run.status === "planned" ? "The Desk wrote a plan" : RUN_ACTIVE[run.status] ? "The Desk started working on it" : "The Desk worked on it" });
+    });
+    var planned = task.status === "open" ? planWhenText(task) : null;
+    if (planned) out.push({ when: "Now", text: "Planned for " + planned });
+    if (task.done_at) out.push({ when: day(task.done_at), text: task.status === "dropped" ? "Dropped" : "Done" });
+    return out;
+  }
+
+  // Fills the read-only parts of the task page: why, the project, history, what was made.
+  function drawPageContext(task) {
+    var saved = task && task.id ? state.tasks.filter(function (t) { return sameId(t.id, task.id); })[0] : null;
+    var why = $("td-why");
+    why.textContent = "";
+    var nodes = saved ? whyNodes(saved) : [];
+    if (!nodes.length && task.source_item_id) {
+      var line = el("p", "hint");
+      if (writeSource(line, task.source_item_id)) nodes = [line];
+      var fromItem = sourceItemOf(task.source_item_id);
+      var fold = fromItem ? sourceFold(fromItem) : null;
+      if (fold) { fold.open = true; nodes.push(fold); }
+    }
+    nodes.forEach(function (n) { why.appendChild(n); });
+    $("td-why-box").hidden = !nodes.length;
+
+    var p = projectById(task.project_id);
+    $("td-proj-box").hidden = !p;
+    var pb = $("td-proj");
+    pb.textContent = "";
+    if (p) {
+      $("td-proj-name").textContent = "The project: " + projectLabel(p);
+      if (p.next_step) pb.appendChild(el("p", "gist", "Next step: " + p.next_step));
+      else if (p.what) pb.appendChild(el("p", "gist", p.what));
+      var n = openTasksOf(p).length;
+      pb.appendChild(el("p", "fine", n + (n === 1 ? " open task" : " open tasks") + (p.reviewed_at ? " · reviewed " + shortDate(new Date(p.reviewed_at)) : "")));
+      pb.appendChild(button("Open the project", "quiet", function () {
+        $("task-dialog").close();
+        clearSearch();
+        state.openProject = isTopLevel(p) ? p.id : p.parent_id;
+        showView("projects");
+      }));
+    }
+
+    var hist = $("td-history");
+    hist.textContent = "";
+    var lines = saved ? historyLines(saved) : [];
+    lines.forEach(function (x) {
+      var row = el("div", "hist-row");
+      row.appendChild(el("span", "hist-when", x.when));
+      row.appendChild(el("span", "hist-text", x.text));
+      hist.appendChild(row);
+    });
+    $("td-history-box").hidden = !lines.length;
+    $("td-start-box").hidden = !saved || saved.status !== "open";
+    drawPageStart();
+    if (!saved) drawPageMade(null);
   }
 
   // ---------- The planner: the Desk's own calendar ----------
@@ -4113,15 +4689,21 @@
     var parts = [];
     var name = projectName(task);
     if (name) {
+      var chip;
       if (where === "tasks" || where === "today") {
-        parts.push(button(name, "project-pill", function () {
+        chip = button(name, "project-chip org-" + task.space, function () {
           state.project = task.project_id;
           if (where === "today") showView("tasks"); else render();
-        }));
+        });
+        chip.title = "Show the tasks of this project";
       } else {
-        parts.push(el("span", "project-pill", name));
+        chip = el("span", "project-chip org-" + task.space, name);
       }
+      chip.insertBefore(orgDot(task.space), chip.firstChild);
+      parts.push(chip);
     }
+    var asked = askedNode(task);
+    if (asked) parts.push(asked);
     if (task.status === "open") {
       var planned = planWhenText(task);
       if (planned) parts.push(el("span", "plan-when", planned + " · " + durText(task.est_minutes || 60)));
@@ -4129,8 +4711,7 @@
     }
     if (task.repeat && REPEAT_PILL[task.repeat]) parts.push(el("span", "repeat-text", "repeats " + REPEAT_PILL[task.repeat]));
     var steps = Array.isArray(task.steps) ? task.steps : [];
-    if (steps.length && task.status === "open") parts.push(el("span", "steps-text", steps.filter(function (x) { return x.done; }).length + "/" + steps.length + " steps"));
-    if (task.context && !state.openTasks[task.id]) parts.push(el("span", "trow-why", why(task)));
+    if (steps.length && task.status === "open") parts.push(el("span", "steps-text", steps.filter(function (x) { return x.done; }).length + " of " + steps.length + " steps"));
     return parts;
   }
 
@@ -4232,8 +4813,9 @@
 
   // What you see when you open a task in the list: everything it holds, read-only.
   function taskDetails(task, row, where, extra) {
+    if (isCard(where)) return taskCard(task, row, where, extra);
     var open = task.status === "open";
-    var lay = isCard(where); // the card layout: each part in its own labelled box
+    var lay = false;
     var box = el("div", "fold-body task-open");
     var any = false;
     var tags = el("p", "fine task-tags");
@@ -4369,10 +4951,6 @@
       // The date is loud only when nothing else on the row is.
       var tone = !all.length && n === 0 ? " att-soon" : "";
       r.date.appendChild(el("span", "due" + tone, due.text.replace(/^overdue \d+d$/, "due " + shortDate(new Date(task.due_on + "T12:00:00")))));
-    }
-    if (open) {
-      var rowStart = planControl(task, "quiet row-start");
-      if (rowStart) r.acts.appendChild(rowStart);
     }
     if (isOpen) row.appendChild(taskDetails(task, row, where, all.slice(2)));
     if (open && isOpen) {
@@ -4715,7 +5293,7 @@
     $("td-due").value = task.due_on || "";
     fillEstChoices(task.est_minutes || 60);
     $("td-hard").checked = !!task.deadline_hard;
-    $("td-start").value = task.start_on || "";
+    $("td-start-on").value = task.start_on || "";
     $("td-sched").value = task.auto_schedule === false ? (task.pinned_at ? "fixed" : "off") : "auto";
     $("td-pin").value = task.pinned_at ? localStamp(new Date(task.pinned_at)) : "";
     showPinBox();
@@ -4735,11 +5313,19 @@
     drawRelated();
 
     writeSource($("td-source"), task.source_item_id);
-    $("td-more").open = hasMore(task);
     $("td-body").scrollTop = 0;
     $("td-extra").hidden = !task.id || task.status !== "open";
+    $("td-asked").value = task.asked_by || "";
+    var guess = task.id ? askedParts({ source_item_id: task.source_item_id }) : null;
+    $("td-asked").placeholder = guess ? guess.lead + guess.name + (guess.lead ? "" : " (from the message)") : "Nobody in particular";
+    $("td-space-box").hidden = !!task.id; // a task stays in its organisation
+    draft.hardWas = !!task.id && !!task.deadline_hard ? (task.due_on || null) : undefined;
+    draft.hardOk = false;
+    drawPageDueChips();
+    drawPageContext(task);
     var dialog = $("task-dialog");
     if (!dialog.open) dialog.showModal();
+    drawPageStart();
   }
 
   function openTask(task) {
@@ -4751,6 +5337,7 @@
       links: Array.isArray(task.links) ? task.links.slice() : [], source_item_id: task.source_item_id,
       steps: (Array.isArray(task.steps) ? task.steps : []).map(function (x) { return { text: String(x.text || ""), done: !!x.done }; }),
       related: Array.isArray(task.related) ? task.related.slice() : [],
+      asked_by: task.asked_by || "", created_at: task.created_at,
     });
   }
 
@@ -4816,8 +5403,17 @@
   async function saveDraft() {
     var problem = $("td-error");
     problem.hidden = true;
-    var title = $("td-title").value.trim();
+    var title = $("td-title").value.replace(/\s+/g, " ").trim();
     if (!title) return;
+    // A due date that cannot move: changing it takes a second, deliberate Save.
+    var dueNow = $("td-due").value || null;
+    if (draft.hardWas !== undefined && draft.hardWas && dueNow !== draft.hardWas && !draft.hardOk) {
+      draft.hardOk = true;
+      problem.textContent = "This due date was marked as one that cannot move (" + dayName(draft.hardWas) + "). Press Save again to change it, or put it back.";
+      problem.hidden = false;
+      $("td-body").scrollTop = 0;
+      return;
+    }
     var space = $("td-space").value;
     var planAfter = null; // the new task to plan right after it is saved, with your instruction as the note
     var sched = $("td-sched").value;
@@ -4834,9 +5430,10 @@
         horizon: $("td-horizon").value,
         urgent: $("td-urgent").checked,
         due_on: $("td-due").value || null,
+        asked_by: $("td-asked").value.trim() || null,
         est_minutes: Number($("td-est").value) || 60,
         deadline_hard: $("td-hard").checked && !!$("td-due").value,
-        start_on: $("td-start").value || null,
+        start_on: $("td-start-on").value || null,
         auto_schedule: sched === "auto",
         pinned_at: sched === "fixed" ? new Date($("td-pin").value).toISOString() : null,
         repeat: $("td-repeat").value || null,
@@ -9247,7 +9844,7 @@
         sb.from("channels").select("space, slack_channel_id, name, kind").limit(5000),
         sb.from("accounts").select("space, slack_url, slack_user_id, email"),
         sb.from("tasks")
-          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, projects(name)")
+          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, asked_by, projects(name)")
           .or('status.eq.open,and(status.eq.done,done_at.gte."' + since + '")')
           .order("created_at", { ascending: true })
           .limit(1000),
@@ -9542,6 +10139,8 @@
 
   $("td-form").addEventListener("submit", function (event) { event.preventDefault(); saveDraft(); });
   $("td-sched").addEventListener("change", showPinBox);
+  $("td-due").addEventListener("change", drawPageDueChips);
+  $("td-title").addEventListener("keydown", function (event) { if (event.key === "Enter") event.preventDefault(); });
   $("td-space").addEventListener("change", function () {
     writePref("desk.task-space", $("td-space").value);
     fillProjectChoices($("td-space").value, "");
