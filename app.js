@@ -10182,7 +10182,83 @@
   function refreshAlertsButton() {
     var b = $("alerts");
     b.hidden = !alertsUsable() || Notification.permission !== "default";
+    // The foot of the page always says where alerts stand, and lets you try one.
+    var f = $("alerts-state");
+    if (!f) return;
+    var p = alertsUsable() ? Notification.permission : "none";
+    f.textContent = p === "granted" ? "Alerts: on (send a test)" : p === "denied" ? "Alerts: blocked (how to fix)" : p === "default" ? "Alerts: off (turn on)" : "Alerts: not available here";
+    f.disabled = p === "none";
   }
+
+  function alertsClicked() {
+    if (!alertsUsable()) return;
+    var p = Notification.permission;
+    if (p === "default") { Notification.requestPermission().then(function () { refreshAlertsButton(); if (Notification.permission === "granted") alertsClicked(); }); return; }
+    if (p === "denied") {
+      notice("This browser is blocking alerts from the Desk. Click the icon at the left of the address bar, open the site's settings and set Notifications to Allow, then load the page again.");
+      return;
+    }
+    try {
+      new Notification("Test from the Desk", { body: "Alerts work in this browser. If no banner appeared, allow notifications for your browser in your computer's settings (on a Mac: System Settings, Notifications) and check that Do Not Disturb or a Focus is off.", tag: "desk-test" });
+      toast("A test alert was sent. If you saw no banner, your computer is holding it back: check the notification settings for your browser, and Do Not Disturb.", null);
+    } catch (_) {
+      notice("This browser could not show an alert. On a phone, alerts need the Desk installed to the home screen.");
+    }
+  }
+
+  // ----- Reminders for meetings and planned tasks, while the Desk is open in a tab -----
+  // A meeting: ten minutes before, and again as it starts. A task: as its planned time starts. Each is said once,
+  // in whichever tab gets there first (what was said is kept in this browser for a day).
+
+  var ALERTED_KEY = "desk.alerted";
+  var REMIND_SOON = 10 * 60 * 1000;
+  var REMIND_NOW = 90 * 1000;      // "starting": from a minute and a half before (a tab in the background is only woken about once a minute)
+  var REMIND_LATE = 3 * 60 * 1000; // and no later than three minutes after
+
+  function alertedMap() {
+    var map;
+    try { map = JSON.parse(localStorage.getItem(ALERTED_KEY) || "{}"); } catch (_) { map = {}; }
+    if (!map || typeof map !== "object") map = {};
+    var cut = Date.now() - DAY;
+    Object.keys(map).forEach(function (k) { if (!(map[k] > cut)) delete map[k]; });
+    return map;
+  }
+
+  function sayOnce(key, title, body, onClick) {
+    var map = alertedMap();
+    if (map[key]) return false;
+    map[key] = Date.now();
+    try { localStorage.setItem(ALERTED_KEY, JSON.stringify(map)); } catch (_) { /* private mode: it may be said again after a reload */ }
+    try {
+      var n = new Notification(title, { body: body, tag: "desk-" + key });
+      n.onclick = function () { try { window.focus(); } catch (_) { /* not allowed here */ } if (onClick) onClick(); n.close(); };
+    } catch (_) { return false; }
+    return true;
+  }
+
+  function remindTick() {
+    if (!started || !alertsUsable() || Notification.permission !== "granted") return;
+    var now = Date.now();
+    planMeetings().forEach(function (m) {
+      var start = meetingDate(m).getTime();
+      var left = start - now;
+      var where = clock(new Date(start)) + " · " + spaceLabel(m.space);
+      var open = function () { goToMeeting(m); };
+      if (left <= REMIND_NOW && left > -REMIND_LATE) sayOnce("meeting-now:" + m.id + ":" + start, "Starting now: " + m.title, where + (m.join_url ? " · click to open it in the Desk and join" : ""), open);
+      else if (left <= REMIND_SOON && left > REMIND_NOW) sayOnce("meeting-soon:" + m.id + ":" + start, "In " + Math.max(1, Math.round(left / 60000)) + " minutes: " + m.title, where, open);
+    });
+    var plan;
+    try { plan = currentPlan(); } catch (_) { plan = state.plan; }
+    ((plan && plan.slots) || []).forEach(function (x) {
+      var left = x.start - now;
+      if (left > REMIND_NOW || left <= -REMIND_LATE) return;
+      var name = projectName(x.task);
+      sayOnce("task:" + x.task.id + ":" + x.start, "Next task: " + x.task.title,
+        clock(new Date(x.start)) + " to " + clock(new Date(x.end)) + " · " + spaceLabel(x.task.space) + (name ? " · " + name : "") + (x.parts > 1 ? " · part " + x.part + " of " + x.parts : ""),
+        function () { goToTask(x.task); });
+    });
+  }
+  setInterval(remindTick, 20000);
 
   function announceNew(items) {
     var fresh = [];
@@ -10362,6 +10438,7 @@
     fitDrafts();
   });
 
+  $("alerts-state").addEventListener("click", alertsClicked);
   $("alerts").addEventListener("click", function () {
     Notification.requestPermission().then(refreshAlertsButton);
   });

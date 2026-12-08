@@ -110,6 +110,11 @@ The backend (collector, database rules, agents) is in the private repository `ft
 
 - **A new task straight from the calendar (Week, mouse or pen).** Click an empty place for a one-hour task that starts there (on the quarter of an hour), or drag down over an empty stretch to give it that length. The task page opens with the time filled in as "At a fixed time"; nothing is saved until you press Save, and Escape cancels the drag. Days and hours that have passed do nothing. On a phone each day's list ends with "Add a task for this day", which sets "Not before" that day and leaves the time to the planner.
 
+## Version 59
+
+- **Reminders while the Desk is open in a tab.** A meeting: ten minutes before, and again as it starts ("Starting now"). A planned task: as its time starts. They are your computer's own notifications; clicking one opens the meeting or the task in the Desk. Each is said once, whichever tab gets there first (kept in this browser for a day). With the Desk closed there are none: that needs push, which is not built. A tab in the background is only woken about once a minute, so "as it starts" means within about a minute and a half before.
+- **Alerts at the foot of the page:** it says whether alerts are on, off or blocked in this browser. Off: click to turn them on. On: click to send a test. Blocked: click for how to allow them.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
