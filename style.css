@@ -75,8 +75,9 @@
   --tell-bg: #eaf2f8;
   --tell-line: #b5cfe2;
 }
+/* Dark: when the device asks for it and you have not chosen Light, or when you chose Dark (theme.js sets data-theme). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161614;
     --surface: #1f1f1c;
     --surface-quiet: #1b1b19;
@@ -100,6 +101,31 @@
     --tell-line: #3d5a73;
   }
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161614;
+  --surface: #1f1f1c;
+  --surface-quiet: #1b1b19;
+  --fold-bg: #282824;
+  --ink: #ecebe6;
+  --muted: #a6a39a;
+  --line: #37362f;
+  --accent: #7fb6dc;
+  --danger: #ff8f85;
+  --warning: #e8b75a;
+  --ok: #4fc47e;
+  --org-metaculus: #a990f5;
+  --org-cea: #55c98a;
+  --org-personal: #6fa8ee;
+  --on-org: #161614;
+  --open-head: #33322c;
+  --open-body: #3b3a33;
+  --open-line: #55534a;
+  --section-bg: #2a2925;
+  --tell-bg: #18222c;
+  --tell-line: #3d5a73;
+}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
