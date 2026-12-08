@@ -115,6 +115,10 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **Reminders while the Desk is open in a tab.** A meeting: ten minutes before, and again as it starts ("Starting now"). A planned task: as its time starts. They are your computer's own notifications; clicking one opens the meeting or the task in the Desk. Each is said once, whichever tab gets there first (kept in this browser for a day). With the Desk closed there are none: that needs push, which is not built. A tab in the background is only woken about once a minute, so "as it starts" means within about a minute and a half before.
 - **Alerts at the foot of the page:** it says whether alerts are on, off or blocked in this browser. Off: click to turn them on. On: click to send a test. Blocked: click for how to allow them.
 
+## Version 60
+
+- **A chime with every alert.** The Desk plays its own short sound (two soft notes) with each reminder, and the test alert, because a browser may show its notifications without a sound. "Chime: on / off" at the foot of the page turns it off or back on (kept in this browser); turning it on plays it once. A browser only lets a page make sound after you have clicked or typed in it, so the chime works from your first click in the Desk after loading it.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

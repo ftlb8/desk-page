@@ -10190,6 +10190,52 @@
     f.disabled = p === "none";
   }
 
+  // ----- The chime: the Desk's own short sound with an alert, since a browser may show its notifications silently -----
+  // A browser only lets a page make sound after you have clicked or typed in it once, so the sound is made ready
+  // at your first click or key in the Desk and stays ready for the reminders that come later.
+
+  var chimeCtx = null;
+
+  function chimeOn() { return readPref("desk.chime", "on") !== "off"; }
+
+  function chimeReady() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+      if (!chimeCtx) chimeCtx = new AC();
+      if (chimeCtx.state === "suspended") chimeCtx.resume();
+    } catch (_) { return null; }
+    return chimeCtx;
+  }
+
+  // Two soft notes, about half a second in all.
+  function chime() {
+    if (!chimeOn()) return;
+    var ctx = chimeReady();
+    if (!ctx) return;
+    try {
+      var t0 = ctx.currentTime + 0.02;
+      [[660, 0], [880, 0.18]].forEach(function (n) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = n[0];
+        gain.gain.setValueAtTime(0.0001, t0 + n[1]);
+        gain.gain.exponentialRampToValueAtTime(0.18, t0 + n[1] + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n[1] + 0.32);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0 + n[1]);
+        osc.stop(t0 + n[1] + 0.34);
+      });
+    } catch (_) { /* no sound here */ }
+  }
+
+  function refreshChimeButton() {
+    var b = $("chime-state");
+    if (b) b.textContent = "Chime: " + (chimeOn() ? "on" : "off");
+  }
+
   function alertsClicked() {
     if (!alertsUsable()) return;
     var p = Notification.permission;
@@ -10199,6 +10245,7 @@
       return;
     }
     try {
+      chime();
       new Notification("Test from the Desk", { body: "Alerts work in this browser. If no banner appeared, allow notifications for your browser in your computer's settings (on a Mac: System Settings, Notifications) and check that Do Not Disturb or a Focus is off.", tag: "desk-test" });
       toast("A test alert was sent. If you saw no banner, your computer is holding it back: check the notification settings for your browser, and Do Not Disturb.", null);
     } catch (_) {
@@ -10230,6 +10277,7 @@
     map[key] = Date.now();
     try { localStorage.setItem(ALERTED_KEY, JSON.stringify(map)); } catch (_) { /* private mode: it may be said again after a reload */ }
     try {
+      chime();
       var n = new Notification(title, { body: body, tag: "desk-" + key });
       n.onclick = function () { try { window.focus(); } catch (_) { /* not allowed here */ } if (onClick) onClick(); n.close(); };
     } catch (_) { return false; }
@@ -10439,6 +10487,16 @@
   });
 
   $("alerts-state").addEventListener("click", alertsClicked);
+  $("chime-state").addEventListener("click", function () {
+    writePref("desk.chime", chimeOn() ? "off" : "on");
+    refreshChimeButton();
+    if (chimeOn()) chime();
+  });
+  refreshChimeButton();
+  // The first click or key in the Desk makes the chime ready for later.
+  ["pointerdown", "keydown"].forEach(function (kind) {
+    window.addEventListener(kind, function ready() { chimeReady(); window.removeEventListener(kind, ready, true); }, true);
+  });
   $("alerts").addEventListener("click", function () {
     Notification.requestPermission().then(refreshAlertsButton);
   });
