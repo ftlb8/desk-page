@@ -22,6 +22,7 @@
     { id: "today", label: "Today" },
     { id: "inbox", label: "Inbox" },
     { id: "tasks", label: "Tasks" },
+    { id: "week", label: "Week" },
     { id: "work", label: "Work" },
     { id: "projects", label: "Projects" },
     { id: "meetings", label: "Meetings" },
@@ -43,6 +44,12 @@
     items: [],
     tasks: [],
     meetings: [],
+    plan: null,        // when each open task can be done; made again in every redraw (see the planner)
+    planSettings: null, // your working hours and the protected block; null until read, then the saved row
+    planAnchor: null,  // { at, sig }: the moment the current plan was made from
+    planForm: null,    // the settings form of the Week view, kept between redraws
+    planSettingsOpen: false,
+    weekPage: 0,       // 0: the next 7 days, 1: the 7 after
     notes: [],
     openNotes: {},    // ids of long notes you opened in full
     noteAsk: null,    // id of the note you are being asked about deleting
@@ -1178,6 +1185,7 @@
     markLooked();
     needles = plain(state.query).split(/\s+/).filter(Boolean);
     var searching = needles.length > 0;
+    state.plan = currentPlan();
     var found = 0;
     var groups = { waiting: [], commit: [], decision: [], look: [], later: [], closed: [] };
     var waitingBySpace = {};
@@ -1222,7 +1230,8 @@
     var todayRows = renderToday();
     var workRows = renderWork();
     var linkRows = renderLinks();
-    var lists = state.view !== "meetings" && state.view !== "notes" && state.view !== "work" && state.view !== "links";
+    var weekRows = renderWeek();
+    var lists = state.view !== "meetings" && state.view !== "notes" && state.view !== "work" && state.view !== "links" && state.view !== "week";
     $("box-later").hidden = !lists || inTasks || !groups.later.length;
     $("box-closed").hidden = !lists || inTasks || !groups.closed.length;
 
@@ -1235,6 +1244,7 @@
     else if (state.view === "notes") found += noteRows;
     else if (state.view === "work") found += workRows;
     else if (state.view === "links") found += linkRows;
+    else if (state.view === "week") found += weekRows;
     else found += meetingCards;
 
     document.querySelectorAll("[data-view]").forEach(function (section) {
@@ -1305,6 +1315,591 @@
     restoreKeyFocus(keyFocus);
     restoreKeepFocus(keepFocus);
     applySpot(); // v46: the highlight survives a redraw
+  }
+
+  // ---------- The planner: the Desk's own calendar ----------
+  // plan.js works out when each open task can be done, around the meetings the Desk already has and inside your
+  // working hours. Nothing is written to any calendar. The plan covers every organisation, because your time is one;
+  // the organisation filter only chooses what is shown.
+
+  var Plan = window.DeskPlan;
+  var PLAN_ANCHOR_KEY = "desk.plan-anchor";
+  var MINUTE = 60 * 1000;
+  var EST_CHOICES = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+  var WEEKDAYS = [{ d: 1, l: "Mon" }, { d: 2, l: "Tue" }, { d: 3, l: "Wed" }, { d: 4, l: "Thu" }, { d: 5, l: "Fri" }, { d: 6, l: "Sat" }, { d: 0, l: "Sun" }];
+
+  function plannerSettings() {
+    return Plan.settingsOf(state.planSettings);
+  }
+
+  // True when the task belongs to the project of the daily protected block (or to one of its topics), in any organisation.
+  function inProtectedBlock(task) {
+    var name = plannerSettings().block_project.toLowerCase();
+    if (!name) return false;
+    var p = projectById(task.project_id);
+    if (!p) return false;
+    var top = parentOf(p) || p;
+    return String(top.name).toLowerCase() === name || String(p.name).toLowerCase() === name;
+  }
+
+  function planMeetings() {
+    return state.meetings.filter(function (m) { return m.status !== "cancelled" && m.my_response !== "declined" && !m.all_day; });
+  }
+
+  // A short fingerprint of everything the plan depends on.
+  function planSignature() {
+    var parts = [JSON.stringify(plannerSettings())];
+    state.tasks.forEach(function (t) {
+      if (t.status !== "open") return;
+      parts.push([t.id, t.est_minutes, t.due_on, t.deadline_hard, t.start_on, t.auto_schedule, t.pinned_at, t.urgent, t.horizon, t.project_id, t.slips].join(","));
+    });
+    planMeetings().forEach(function (m) { parts.push([m.id, m.starts_at, m.ends_at].join(",")); });
+    var text = parts.join("|");
+    var h = 5381;
+    for (var i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+    return String(h) + ":" + text.length;
+  }
+
+  function buildPlan(at) {
+    return Plan.build({ tasks: state.tasks, meetings: planMeetings(), now: at, settings: state.planSettings, inBlock: inProtectedBlock });
+  }
+
+  // The plan holds still while you work: it is made again only when something it depends on changes (a task is ticked,
+  // a meeting lands, a setting changes), when a task's time has run out with the task still open, or on a new day.
+  function currentPlan() {
+    var now = Date.now();
+    var sig = planSignature();
+    var a = state.planAnchor;
+    if (!a) {
+      try { a = JSON.parse(localStorage.getItem(PLAN_ANCHOR_KEY) || "null"); } catch (_) { a = null; }
+    }
+    var plan = null;
+    var keep = a && a.sig === sig && typeof a.at === "number" && a.at <= now && now - a.at < 18 * 60 * MINUTE;
+    if (keep) {
+      plan = buildPlan(a.at);
+      if (plan.slots.some(function (s) { return s.end <= now; })) keep = false;
+    }
+    if (!keep) {
+      a = { at: now, sig: sig };
+      try { localStorage.setItem(PLAN_ANCHOR_KEY, JSON.stringify(a)); } catch (_) { /* private mode: kept in memory only */ }
+      plan = buildPlan(now);
+    }
+    state.planAnchor = a;
+    return plan;
+  }
+
+  function durText(minutes) {
+    var m = Math.round(minutes);
+    if (m < 60) return m + "m";
+    return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  }
+
+  // "Today", "Tomorrow", "Wed 9": the working day a moment belongs to (01:00 still belongs to the day before).
+  function planDayLabel(ms, long) {
+    var s = plannerSettings();
+    var day = Plan.workDayOf(ms, s);
+    var today = Plan.workDayOf(Date.now(), s);
+    if (day === today) return "Today";
+    if (day === Plan.addDays(today, 1)) return "Tomorrow";
+    var d = new Date(day);
+    return d.toLocaleDateString([], { weekday: long ? "long" : "short" }) + " " + d.getDate() + (long ? " " + d.toLocaleDateString([], { month: "short" }) : "");
+  }
+
+  // "Today 15:00", "Wed 9 00:00": when a task is planned, for the quiet line of its row.
+  function planWhenText(task) {
+    var list = state.plan && state.plan.when[task.id];
+    if (!list || !list.length) return null;
+    var first = list[0];
+    return planDayLabel(first.start) + " " + clock(new Date(first.start)) + (list.length > 1 ? " (" + list.length + " parts)" : "");
+  }
+
+  // "will not fit before Fri": said on a task that the plan cannot finish before its due date.
+  function planRiskPill(task) {
+    var r = state.plan && state.plan.risk[task.id];
+    if (!r || !task.due_on || daysFrom(task.due_on) < 0) return null;
+    var d = new Date(task.due_on + "T12:00:00");
+    var day = daysFrom(task.due_on) === 0 ? "today" : daysFrom(task.due_on) <= 6 ? d.toLocaleDateString([], { weekday: "short" }) : shortDate(d);
+    return pill("no room before " + day, r === "hard" ? "now" : "soon", "pill-risk");
+  }
+
+  // One entry of a day: a meeting or one stretch of a task.
+  function planEntries(day) {
+    var s = plannerSettings();
+    var out = [];
+    planMeetings().forEach(function (m) {
+      var a = meetingDate(m).getTime();
+      var b = meetingEnd(m).getTime();
+      if (Plan.workDayOf(a, s) !== day) return;
+      out.push({ kind: "meeting", meeting: m, space: m.space, start: a, end: b });
+    });
+    ((state.plan && state.plan.slots) || []).forEach(function (x) {
+      if (Plan.workDayOf(x.start, s) !== day) return;
+      out.push({ kind: "task", task: x.task, space: x.task.space, start: x.start, end: x.end, slot: x });
+    });
+    return out.sort(function (x, y) { return x.start - y.start || (x.kind === "meeting" ? -1 : 1); });
+  }
+
+  // A line of the day's plan: the time, then what it is. A task can be ticked off here; its title opens it in Tasks.
+  function planRow(e, now) {
+    var isTask = e.kind === "task";
+    var running = e.start <= now && now < e.end;
+    var row = el("div", "prow " + (isTask ? "prow-task" : "prow-meeting") + (running ? " is-now" : "") + (e.end <= now ? " is-past" : ""));
+    orgMark(row, e.space);
+    if (isTask) row.setAttribute("data-plan-task", e.task.id);
+    var time = el("div", "prow-time");
+    time.appendChild(el("span", "prow-start", clock(new Date(e.start))));
+    time.appendChild(el("span", "prow-len", durText((e.end - e.start) / MINUTE)));
+    row.appendChild(time);
+    if (isTask) {
+      var tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.className = "round prow-check";
+      tick.setAttribute("aria-label", "Mark task done");
+      tick.addEventListener("change", function () { if (tick.checked) finishTask(e.task, row); });
+      row.appendChild(tick);
+    } else {
+      row.appendChild(el("span", "prow-dot"));
+    }
+    var main = el("div", "prow-main");
+    main.appendChild(button(isTask ? e.task.title : e.meeting.title, "prow-title", function () {
+      if (isTask) goToTask(e.task); else goToMeeting(e.meeting);
+    }));
+    var quiet = [];
+    if (isTask) {
+      if (e.slot.parts > 1) quiet.push("part " + e.slot.part + " of " + e.slot.parts);
+      var name = projectName(e.task);
+      if (name) quiet.push(name);
+      if (e.slot.fixed) quiet.push("fixed time");
+      else if (e.slot.block) quiet.push("protected block");
+      if (e.task.due_on && daysFrom(e.task.due_on) >= 0) quiet.push(duePill(e.task.due_on).text + (e.task.deadline_hard ? ", cannot move" : ""));
+    } else {
+      quiet.push("Meeting");
+      var others = (e.meeting.attendees || []).filter(function (a) { return a && !a.self; }).length;
+      if (others) quiet.push(others + (others === 1 ? " other" : " others"));
+    }
+    main.appendChild(el("div", "prow-quiet", quiet.join(" · ")));
+    row.appendChild(main);
+    var st = el("div", "prow-state");
+    if (running) st.appendChild(stateText("Now", "now"));
+    if (isTask) {
+      var risk = planRiskPill(e.task);
+      var pills = taskPills(e.task);
+      if (risk && !pills.some(function (p) { return p.classList.contains("pill-risk"); })) pills.push(risk);
+      pills.slice(0, 2).forEach(function (p) { st.appendChild(p); });
+    } else if (e.meeting.join_url && e.end > now && e.start - now < 15 * MINUTE) {
+      st.appendChild(linkTo(e.meeting.join_url, "Join", "btn join small"));
+    }
+    row.appendChild(st);
+    return row;
+  }
+
+  function entryHit(e) {
+    return e.kind === "task" ? hit(taskParts(e.task)) : hit(meetingParts(e.meeting));
+  }
+
+  // Today: your plan for the rest of the working day, in the order of the clock. Returns how many rows it shows.
+  function renderCoverPlan() {
+    var now = Date.now();
+    var s = plannerSettings();
+    var day = Plan.workDayOf(now, s);
+    var all = planEntries(day).filter(function (e) { return e.end > now; });
+    var mine = all.filter(function (e) { return inFilter(e); });
+    var tasks = mine.filter(function (e) { return e.kind === "task"; });
+    var minutes = 0;
+    tasks.forEach(function (e) { minutes += (e.end - e.start) / MINUTE; });
+    var found = coverTaskList();
+    var blk = coverBlock("cv-tasks", "Your plan today", tasks.length ? tasks.length + (tasks.length === 1 ? " task · " : " tasks · ") + durText(minutes) : "", "Week", "week");
+    blk.box.classList.add("cv-plan");
+    if (found.late) blk.state.appendChild(stateText(found.late + " late", "now", "cv-late"));
+    var risky = Object.keys(state.plan.risk).filter(function (id) {
+      var t = state.tasks.filter(function (x) { return String(x.id) === String(id); })[0];
+      return t && inFilter(t);
+    }).length;
+    if (risky) blk.state.appendChild(stateText(risky + (risky === 1 ? " will miss its date" : " will miss their dates"), found.late ? "" : "now", "cv-late"));
+    coverNeeds(blk, found.late + risky > 0);
+    blk.body.classList.remove("rows");
+    blk.body.classList.add("plan-list");
+    var rows = needles.length ? mine.filter(entryHit) : mine;
+    rows.forEach(function (e) { blk.body.appendChild(planRow(e, now)); });
+    if (!rows.length && !needles.length) {
+      var next = state.plan.slots.filter(function (x) { return inFilter(x.task); })[0];
+      blk.body.appendChild(el("p", "empty plan-empty", next
+        ? "Nothing more is planned for today. Next: " + planDayLabel(next.start) + " " + clock(new Date(next.start)) + ", " + next.task.title + "."
+        : "Nothing is planned. Add a task and it will be placed in your free time."));
+    }
+    return rows.length;
+  }
+
+  // ----- Week -----
+
+  var HOUR_PX = 56;
+
+  function weekDays() {
+    var first = state.weekPage * 7;
+    var s = plannerSettings();
+    var start = Plan.workDayOf(Date.now(), s);
+    var out = [];
+    for (var n = first; n < first + 7; n++) {
+      var d0 = Plan.addDays(start, n);
+      if (s.days.indexOf(new Date(d0).getDay()) !== -1) out.push(d0);
+    }
+    return out;
+  }
+
+  // One block on the week grid.
+  function weekBlock(e, top, height, now) {
+    var isTask = e.kind === "task";
+    var cls = "wk-ev " + (isTask ? "wk-task" : "wk-meeting") + (height < 18 ? " wk-small wk-tiny" : height < 30 ? " wk-small" : height < 48 ? " wk-mid" : "") +
+      (inFilter(e) ? "" : " wk-other") + (e.end <= now ? " is-past" : "") + (isTask && e.slot.block ? " wk-block" : "") +
+      (isTask && state.plan.risk[e.task.id] ? " wk-risk" : "");
+    var node = el("div", cls);
+    orgMark(node, e.space);
+    node.style.top = top + "px";
+    node.style.height = Math.max(height - 2, 12) + "px";
+    var label = isTask ? e.task.title : e.meeting.title;
+    var when = clock(new Date(e.start)) + " to " + clock(new Date(e.end));
+    if (isTask) {
+      node.setAttribute("data-plan-task", e.task.id);
+      var tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.className = "round wk-check";
+      tick.setAttribute("aria-label", "Mark task done: " + label);
+      tick.addEventListener("change", function () { if (tick.checked) finishTask(e.task, null); });
+      node.appendChild(tick);
+    }
+    var b = button(label, "wk-title", function () { if (isTask) openTask(e.task); else goToMeeting(e.meeting); });
+    b.title = label + " · " + when;
+    node.appendChild(b);
+    var sub = isTask
+      ? [durText((e.end - e.start) / MINUTE)].concat(e.slot.parts > 1 ? ["part " + e.slot.part + "/" + e.slot.parts] : [], e.slot.fixed ? ["fixed"] : [], e.task.due_on && daysFrom(e.task.due_on) >= 0 ? [duePill(e.task.due_on).text] : [])
+      : [when];
+    node.appendChild(el("div", "wk-sub", sub.join(" · ")));
+    return node;
+  }
+
+  function weekGrid(days, now) {
+    var s = plannerSettings();
+    var perDay = days.map(function (d0) { return planEntries(d0); });
+    // The hours shown: your working hours and any meeting outside them. A stretch of two hours or more with nothing
+    // in it on any day (the evening between your two sessions) is folded into a thin break.
+    var spans = s.windows.map(function (w) { return { a: w.start, b: w.end }; });
+    perDay.forEach(function (list, i) {
+      list.forEach(function (e) { spans.push({ a: (e.start - days[i]) / MINUTE, b: (e.end - days[i]) / MINUTE }); });
+    });
+    spans = spans.map(function (x) { return { a: Math.max(0, Math.floor(x.a / 60) * 60), b: Math.min(36 * 60, Math.ceil(x.b / 60) * 60) }; })
+      .sort(function (x, z) { return x.a - z.a; });
+    var bands = [];
+    spans.forEach(function (x) {
+      var last = bands[bands.length - 1];
+      if (last && x.a - last.b < 120) last.b = Math.max(last.b, x.b);
+      else bands.push({ a: x.a, b: x.b });
+    });
+    var BREAK = 20;
+    var total = 0;
+    bands.forEach(function (b, i) { b.top = total; total += (b.b - b.a) / 60 * HOUR_PX + (i < bands.length - 1 ? BREAK : 0); });
+    // Where a minute of the day sits on the grid; a minute inside a break sits on the break.
+    var yMin = function (m) {
+      for (var i = 0; i < bands.length; i++) {
+        if (m <= bands[i].b) return bands[i].top + Math.max(0, m - bands[i].a) / 60 * HOUR_PX;
+      }
+      return total;
+    };
+    var y = function (ms, d0) { return Math.round(yMin((ms - d0) / MINUTE)); };
+
+    var wrap = el("div", "wk-wrap");
+    var grid = el("div", "wk-grid");
+    grid.style.setProperty("--wk-days", String(days.length));
+    grid.appendChild(el("div", "wk-corner"));
+    var today = Plan.workDayOf(now, s);
+    days.forEach(function (d0) {
+      var d = new Date(d0);
+      var head = el("div", "wk-head" + (d0 === today ? " is-today" : ""));
+      head.appendChild(el("span", "wk-dow", d.toLocaleDateString([], { weekday: "short" })));
+      head.appendChild(el("span", "wk-dom", String(d.getDate())));
+      grid.appendChild(head);
+    });
+    var gutter = el("div", "wk-gutter");
+    gutter.style.height = total + "px";
+    bands.forEach(function (b) {
+      for (var m = b.a; m < b.b; m += 60) {
+        var mark = el("div", "wk-hour", pad2((m / 60) % 24) + ":00");
+        mark.style.top = Math.round(yMin(m)) + "px";
+        gutter.appendChild(mark);
+      }
+    });
+    grid.appendChild(gutter);
+    days.forEach(function (d0, i) {
+      var col = el("div", "wk-col" + (d0 === today ? " is-today" : ""));
+      col.style.height = total + "px";
+      bands.forEach(function (b, bi) {
+        for (var m = b.a + 60; m < b.b; m += 60) {
+          var line = el("div", "wk-line" + (m === 1440 ? " wk-midnight" : ""));
+          line.style.top = Math.round(yMin(m)) + "px";
+          col.appendChild(line);
+        }
+        // Time outside your working hours is shaded.
+        var edge = b.a;
+        s.windows.concat([{ start: b.b, end: b.b }]).forEach(function (w) {
+          var upTo = Math.min(Math.max(w.start, b.a), b.b);
+          if (upTo > edge) {
+            var shade = el("div", "wk-off");
+            shade.style.top = Math.round(yMin(edge)) + "px";
+            shade.style.height = Math.round((upTo - edge) / 60 * HOUR_PX) + "px";
+            col.appendChild(shade);
+          }
+          edge = Math.max(edge, Math.min(w.end, b.b));
+        });
+        if (bi < bands.length - 1) {
+          var gap = el("div", "wk-break");
+          gap.style.top = Math.round(b.top + (b.b - b.a) / 60 * HOUR_PX) + "px";
+          gap.style.height = BREAK + "px";
+          col.appendChild(gap);
+        }
+      });
+      perDay[i].forEach(function (e) {
+        col.appendChild(weekBlock(e, y(e.start, d0), y(e.end, d0) - y(e.start, d0), now));
+      });
+      if (d0 === today) {
+        var nowLine = el("div", "wk-now");
+        nowLine.style.top = y(now, d0) + "px";
+        col.appendChild(nowLine);
+      }
+      grid.appendChild(col);
+    });
+    wrap.appendChild(grid);
+    return wrap;
+  }
+
+  // On a phone the week is a list for each day instead of a grid.
+  function weekLists(days, now) {
+    var box = el("div", "wk-lists");
+    days.forEach(function (d0) {
+      var list = planEntries(d0).filter(function (e) { return inFilter(e) && e.end > now && (!needles.length || entryHit(e)); });
+      var sec = el("div", "tsec");
+      var head = el("div", "tsec-head");
+      head.appendChild(el("span", "tsec-name", planDayLabel(d0 + 12 * 60 * MINUTE, true)));
+      head.appendChild(el("span", "count", String(list.filter(function (e) { return e.kind === "task"; }).length)));
+      sec.appendChild(head);
+      var body = el("div", "tsec-body plan-list");
+      list.forEach(function (e) { body.appendChild(planRow(e, now)); });
+      if (!list.length) body.appendChild(el("p", "empty plan-empty", "Nothing planned."));
+      sec.appendChild(body);
+      box.appendChild(sec);
+    });
+    return box;
+  }
+
+  function weekSideList(title, tasks, note) {
+    var sec = el("div", "tsec wk-side");
+    var head = el("div", "tsec-head");
+    head.appendChild(el("span", "tsec-name", title));
+    head.appendChild(el("span", "count", String(tasks.length)));
+    sec.appendChild(head);
+    var body = el("div", "tsec-body rows with-check");
+    if (note) body.appendChild(el("p", "fine wk-note", note));
+    tasks.forEach(function (t) { body.appendChild(taskRow(t, "week")); });
+    sec.appendChild(body);
+    return sec;
+  }
+
+  function minutesToClock(m) { return pad2(Math.floor(m / 60) % 24) + ":" + pad2(m % 60); }
+
+  // Your working hours, working days and the daily protected block. Saved for every device.
+  function plannerSettingsForm() {
+    var s = plannerSettings();
+    var box = el("details", "tsec wk-settings");
+    box.open = !!state.planSettingsOpen;
+    var head = el("summary", "tsec-head");
+    head.appendChild(el("span", "tsec-name", "Working hours and the protected block"));
+    box.appendChild(head);
+    box.addEventListener("toggle", function () { state.planSettingsOpen = box.open; });
+    var form = el("form", "wk-form");
+    form.autocomplete = "off";
+    var rows = [];
+    var hoursBox = el("div", "wk-hours");
+    var labels = ["Main hours", "Second session", "Third session"];
+    for (var i = 0; i < 3; i++) {
+      var w = s.windows[i];
+      var line = el("div", "wk-hours-row");
+      var from = document.createElement("input");
+      from.type = "time"; from.step = "900"; from.value = w ? minutesToClock(w.start) : "";
+      from.setAttribute("aria-label", labels[i] + ", from");
+      from.setAttribute("data-keep", "pl-from-" + i);
+      var to = document.createElement("input");
+      to.type = "time"; to.step = "900"; to.value = w ? minutesToClock(w.end) : "";
+      to.setAttribute("aria-label", labels[i] + ", to");
+      to.setAttribute("data-keep", "pl-to-" + i);
+      line.appendChild(el("span", "wk-hours-name", labels[i]));
+      line.appendChild(from);
+      line.appendChild(el("span", "fine", "to"));
+      line.appendChild(to);
+      hoursBox.appendChild(line);
+      rows.push({ from: from, to: to });
+    }
+    form.appendChild(hoursBox);
+    form.appendChild(el("p", "fine", "A session that starts or ends after midnight still counts as part of the day before. Leave a session empty to remove it."));
+    var daysBox = el("div", "wk-days");
+    var dayTicks = WEEKDAYS.map(function (wd) {
+      var lab = el("label", "wk-day");
+      var c = document.createElement("input");
+      c.type = "checkbox";
+      c.checked = s.days.indexOf(wd.d) !== -1;
+      lab.appendChild(c);
+      lab.appendChild(document.createTextNode(" " + wd.l));
+      daysBox.appendChild(lab);
+      return { d: wd.d, node: c };
+    });
+    form.appendChild(daysBox);
+    var blockRow = el("div", "td-row wk-block-row");
+    var b1 = el("div");
+    var l1 = el("label", null, "Protected block each working day");
+    var mins = document.createElement("select");
+    [0, 30, 45, 60, 90, 120].forEach(function (m) {
+      var o = el("option", null, m ? durText(m) : "None");
+      o.value = String(m);
+      o.selected = m === s.block_minutes;
+      mins.appendChild(o);
+    });
+    if (!mins.querySelector("option[selected]") && [0, 30, 45, 60, 90, 120].indexOf(s.block_minutes) === -1) {
+      var extra = el("option", null, durText(s.block_minutes));
+      extra.value = String(s.block_minutes); extra.selected = true;
+      mins.appendChild(extra);
+    }
+    mins.id = "pl-block-mins"; l1.htmlFor = "pl-block-mins";
+    b1.appendChild(l1); b1.appendChild(mins);
+    var b2 = el("div");
+    var l2 = el("label", null, "For the tasks of this project");
+    var proj = document.createElement("input");
+    proj.type = "text"; proj.maxLength = 80; proj.value = s.block_project; proj.id = "pl-block-project";
+    proj.setAttribute("data-keep", "pl-block-project");
+    l2.htmlFor = "pl-block-project";
+    b2.appendChild(l2); b2.appendChild(proj);
+    blockRow.appendChild(b1); blockRow.appendChild(b2);
+    form.appendChild(blockRow);
+    form.appendChild(el("p", "fine", "The first free stretch of each working day is kept for these tasks, one after another, so they move every day."));
+    var problem = el("p", "error");
+    problem.setAttribute("role", "alert");
+    problem.hidden = true;
+    form.appendChild(problem);
+    var save = el("button", "primary", "Save");
+    save.type = "submit";
+    form.appendChild(save);
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      problem.hidden = true;
+      var windows = [];
+      var bad = null;
+      var prevEnd = 0;
+      rows.forEach(function (r, idx) {
+        if (!r.from.value && !r.to.value) return;
+        if (!r.from.value || !r.to.value) { bad = labels[idx] + " needs both times."; return; }
+        var a = Number(r.from.value.slice(0, 2)) * 60 + Number(r.from.value.slice(3, 5));
+        var b = Number(r.to.value.slice(0, 2)) * 60 + Number(r.to.value.slice(3, 5));
+        // A session that comes after midnight, or runs past it, is counted on from the day it belongs to.
+        if (a < prevEnd) a += 1440;
+        if (b <= a) b += 1440;
+        if (b - a > 16 * 60 || b > 1440 + 12 * 60) { bad = labels[idx] + " is too long or too late."; return; }
+        windows.push({ start: a, end: b });
+        prevEnd = b;
+      });
+      if (!bad && !windows.length) bad = "Give at least your main hours.";
+      var days = dayTicks.filter(function (x) { return x.node.checked; }).map(function (x) { return x.d; });
+      if (!bad && !days.length) bad = "Tick at least one working day.";
+      if (bad) { problem.textContent = bad; problem.hidden = false; return; }
+      var row = { id: true, windows: windows, days: days, block_minutes: Number(mins.value), block_project: proj.value.trim(), updated_at: new Date().toISOString() };
+      save.disabled = true;
+      var res = await sb.from("planner_settings").upsert(row);
+      save.disabled = false;
+      if (res.error) { problem.textContent = "Not saved: " + res.error.message; problem.hidden = false; return; }
+      state.planSettings = row;
+      state.planSettingsOpen = false;
+      state.planForm = null;
+      toast("Saved. The plan has been made again.", null);
+      render();
+    });
+    box.appendChild(form);
+    return box;
+  }
+
+  // Draws the Week view; returns how many rows or blocks it shows.
+  function renderWeek() {
+    var box = $("week-body");
+    if (!box) return 0;
+    if (state.view !== "week") { box.textContent = ""; return 0; }
+    box.textContent = "";
+    var now = Date.now();
+    var s = plannerSettings();
+    var days = weekDays();
+    var plan = state.plan;
+
+    var tools = el("div", "task-tools wk-tools");
+    var title = days.length
+      ? shortDate(new Date(days[0])) + " to " + shortDate(new Date(days[days.length - 1]))
+      : "No working days";
+    tools.appendChild(el("strong", "wk-range", title));
+    [{ id: 0, label: "Next 7 days" }, { id: 1, label: "The 7 after" }].forEach(function (p) {
+      var b = button(p.label, "filter" + (state.weekPage === p.id ? " on" : ""), function () { state.weekPage = p.id; render(); });
+      b.setAttribute("aria-pressed", state.weekPage === p.id ? "true" : "false");
+      tools.appendChild(b);
+    });
+    box.appendChild(tools);
+
+    // What the days on screen hold.
+    var from = days.length ? days[0] : now;
+    var to = days.length ? Plan.addDays(days[days.length - 1], 1) + 12 * 60 * MINUTE : now;
+    var taskMin = 0, taskIds = {}, meetMin = 0;
+    plan.slots.forEach(function (x) {
+      if (days.indexOf(Plan.workDayOf(x.start, s)) === -1 || !inFilter(x.task)) return;
+      taskMin += (x.end - x.start) / MINUTE;
+      taskIds[x.task.id] = true;
+    });
+    planMeetings().forEach(function (m) {
+      var a = meetingDate(m).getTime();
+      if (days.indexOf(Plan.workDayOf(a, s)) === -1 || meetingEnd(m).getTime() <= now || !inFilter(m)) return;
+      meetMin += (meetingEnd(m).getTime() - Math.max(a, now)) / MINUTE;
+    });
+    var freeMin = 0;
+    plan.free.forEach(function (f) { if (days.indexOf(f.day) !== -1) freeMin += (f.end - f.start) / MINUTE; });
+    var stats = el("p", "wk-stats");
+    var n = Object.keys(taskIds).length;
+    stats.appendChild(el("span", null, n + (n === 1 ? " task, " : " tasks, ") + durText(taskMin)));
+    stats.appendChild(el("span", null, durText(meetMin) + " in meetings"));
+    stats.appendChild(el("span", null, durText(freeMin) + " still free"));
+    var lastMeeting = 0;
+    planMeetings().forEach(function (m) { lastMeeting = Math.max(lastMeeting, meetingDate(m).getTime()); });
+    if (lastMeeting && lastMeeting < to - DAY) stats.appendChild(el("span", "att-quiet", "Meetings are known up to " + shortDate(new Date(lastMeeting))));
+    box.appendChild(stats);
+
+    var shown = 0;
+    if (!days.length) {
+      box.appendChild(el("p", "empty", "There are no working days here. Check your working days below."));
+    } else if (window.matchMedia && window.matchMedia("(min-width: 760px)").matches && !needles.length) {
+      box.appendChild(weekGrid(days, now));
+      days.forEach(function (d0) { shown += planEntries(d0).filter(inFilter).length; });
+    } else {
+      var lists = weekLists(days, now);
+      shown += lists.querySelectorAll(".prow").length;
+      box.appendChild(lists);
+    }
+
+    var byId = function (id) { return state.tasks.filter(function (t) { return String(t.id) === String(id); })[0]; };
+    var show = function (t) { return t && inFilter(t) && (!needles.length || hit(taskParts(t))); };
+    var risky = Object.keys(plan.risk).map(byId).filter(show);
+    var late = state.tasks.filter(function (t) { return t.status === "open" && t.due_on && daysFrom(t.due_on) < 0 && show(t); });
+    var unplaced = plan.unplaced.filter(function (t) { return show(t) && risky.indexOf(t) === -1; });
+    var off = plan.off.filter(show);
+    var side = el("div", "wk-sides");
+    if (risky.length) side.appendChild(weekSideList("No room before the due date", risky, "Shorten them, move something else, or change the date."));
+    if (late.length) side.appendChild(weekSideList("Already past the due date", late, null));
+    if (unplaced.length) side.appendChild(weekSideList("No room in the next two weeks", unplaced, null));
+    if (off.length) side.appendChild(weekSideList("Not on the calendar", off, "You took these off the calendar. Open one to put it back."));
+    if (side.children.length) box.appendChild(side);
+    shown += risky.length + late.length + unplaced.length + off.length;
+    // The form is kept between redraws, so what you are typing in it is never lost.
+    var formKey = JSON.stringify(s);
+    if (!state.planForm || state.planForm.key !== formKey) state.planForm = { key: formKey, node: plannerSettingsForm() };
+    box.appendChild(state.planForm.node);
+    return shown;
   }
 
   // ---------- Meetings ----------
@@ -3268,6 +3863,8 @@
     if (!open) return out;
     if (task.urgent) out.push(pill("Urgent", "now", "pill-urgent"));
     if (task.due_on && daysFrom(task.due_on) < 0) out.push(pill(duePill(task.due_on).text, "now", "pill-late"));
+    var risk = planRiskPill(task);
+    if (risk) out.push(risk);
     if (task.slips >= 2) out.push(pill("slipped " + task.slips + "x", "soon", "pill-slip"));
     var live = activeRunOf(task.id);
     if (live) out.push(pill(live.status === "needs_you" ? "Needs you" : "Working", live.status === "needs_you" ? "now" : "", "run-st-" + live.status));
@@ -3288,6 +3885,11 @@
       } else {
         parts.push(el("span", "project-pill", name));
       }
+    }
+    if (task.status === "open") {
+      var planned = planWhenText(task);
+      if (planned) parts.push(el("span", "plan-when", planned + " · " + durText(task.est_minutes || 60)));
+      else if (task.auto_schedule === false) parts.push(el("span", "plan-when", "not on the calendar"));
     }
     if (task.repeat && REPEAT_PILL[task.repeat]) parts.push(el("span", "repeat-text", "repeats " + REPEAT_PILL[task.repeat]));
     var steps = Array.isArray(task.steps) ? task.steps : [];
@@ -3844,6 +4446,27 @@
       (task.steps && task.steps.length) || (task.links && task.links.length) || (task.related && task.related.length));
   }
 
+  // "2026-12-10T15:00" in your own time zone, for a date-and-time box.
+  function localStamp(d) {
+    return localDay(d) + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+  }
+
+  function fillEstChoices(minutes) {
+    var pick = $("td-est");
+    pick.textContent = "";
+    var all = EST_CHOICES.indexOf(minutes) === -1 ? EST_CHOICES.concat([minutes]).sort(function (a, b) { return a - b; }) : EST_CHOICES;
+    all.forEach(function (m) {
+      var o = el("option", null, durText(m));
+      o.value = String(m);
+      o.selected = m === minutes;
+      pick.appendChild(o);
+    });
+  }
+
+  function showPinBox() {
+    $("td-pin-box").hidden = $("td-sched").value !== "fixed";
+  }
+
   function showDialog(task, hint) {
     draft = task;
     $("td-heading").textContent = task.id ? "Task" : "New task";
@@ -3854,6 +4477,15 @@
     $("td-horizon").value = task.horizon || "week";
     $("td-urgent").checked = !!task.urgent;
     $("td-due").value = task.due_on || "";
+    fillEstChoices(task.est_minutes || 60);
+    $("td-hard").checked = !!task.deadline_hard;
+    $("td-start").value = task.start_on || "";
+    $("td-sched").value = task.auto_schedule === false ? (task.pinned_at ? "fixed" : "off") : "auto";
+    $("td-pin").value = task.pinned_at ? localStamp(new Date(task.pinned_at)) : "";
+    showPinBox();
+    var plannedAt = task.id && task.status === "open" ? planWhenText(task) : null;
+    $("td-when").hidden = !plannedAt;
+    $("td-when").textContent = plannedAt ? "Planned: " + plannedAt + "." : "";
     $("td-repeat").value = task.repeat || "";
     $("td-context").value = task.context || "";
     $("td-notes").value = task.notes || "";
@@ -3878,6 +4510,8 @@
     showDialog({
       id: task.id, status: task.status, space: task.space, title: task.title, project: "", project_id: task.project_id === undefined ? null : task.project_id,
       horizon: task.horizon, urgent: !!task.urgent, due_on: task.due_on, repeat: task.repeat, context: task.context, notes: task.notes,
+      est_minutes: task.est_minutes || 60, deadline_hard: !!task.deadline_hard, start_on: task.start_on || null,
+      auto_schedule: task.auto_schedule !== false, pinned_at: task.pinned_at || null,
       links: Array.isArray(task.links) ? task.links.slice() : [], source_item_id: task.source_item_id,
       steps: (Array.isArray(task.steps) ? task.steps : []).map(function (x) { return { text: String(x.text || ""), done: !!x.done }; }),
       related: Array.isArray(task.related) ? task.related.slice() : [],
@@ -3885,7 +4519,8 @@
   }
 
   function blankTask(space, title) {
-    return { id: null, status: "open", space: space, title: title || "", project: "", project_id: null, horizon: "week", urgent: false, due_on: null, repeat: null, context: "", notes: "", links: [], steps: [], related: [], source_item_id: null };
+    return { id: null, status: "open", space: space, title: title || "", project: "", project_id: null, horizon: "week", urgent: false, due_on: null, repeat: null, context: "", notes: "", links: [], steps: [], related: [], source_item_id: null,
+      est_minutes: 60, deadline_hard: false, start_on: null, auto_schedule: true, pinned_at: null };
   }
 
   function withSuggestion(task, s) {
@@ -3949,6 +4584,12 @@
     if (!title) return;
     var space = $("td-space").value;
     var planAfter = null; // the new task to plan right after it is saved, with your instruction as the note
+    var sched = $("td-sched").value;
+    if (sched === "fixed" && (!$("td-pin").value || isNaN(new Date($("td-pin").value).getTime()))) {
+      problem.textContent = "Give the fixed time, or choose another way to put it on the calendar.";
+      problem.hidden = false;
+      return;
+    }
     try {
       var row = {
         space: space,
@@ -3957,6 +4598,11 @@
         horizon: $("td-horizon").value,
         urgent: $("td-urgent").checked,
         due_on: $("td-due").value || null,
+        est_minutes: Number($("td-est").value) || 60,
+        deadline_hard: $("td-hard").checked && !!$("td-due").value,
+        start_on: $("td-start").value || null,
+        auto_schedule: sched === "auto",
+        pinned_at: sched === "fixed" ? new Date($("td-pin").value).toISOString() : null,
         repeat: $("td-repeat").value || null,
         context: $("td-context").value.trim() || null,
         notes: $("td-notes").value.trim() || null,
@@ -6290,7 +6936,7 @@
     renderNextUp(now);
     var calls = renderCalls();
     renderCoverNew();
-    return calls + renderCoverComing() + renderCoverWork() + renderCoverTasks() + renderCoverInbox() + renderCoverReview();
+    return calls + renderCoverComing() + renderCoverWork() + renderCoverPlan() + renderCoverInbox() + renderCoverReview();
   }
 
   // ---------- Start: steps (and a draft reply) for an item or a task ----------
@@ -8365,7 +9011,7 @@
         sb.from("channels").select("space, slack_channel_id, name, kind").limit(5000),
         sb.from("accounts").select("space, slack_url, slack_user_id, email"),
         sb.from("tasks")
-          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, projects(name)")
+          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, projects(name)")
           .or('status.eq.open,and(status.eq.done,done_at.gte."' + since + '")')
           .order("created_at", { ascending: true })
           .limit(1000),
@@ -8394,6 +9040,7 @@
         sb.from("call_followups").select(CALL_COLS)
           .or('meeting_on.gte.' + localDay(new Date(Date.now() - CALL_DAYS * DAY)) + ',created_at.gte."' + new Date(Date.now() - CALL_DAYS * DAY).toISOString() + '"')
           .order("meeting_on", { ascending: false }).limit(100),
+        sb.from("planner_settings").select("windows, days, block_minutes, block_project").limit(1),
       ]);
       var failed = results.slice(0, 9).filter(function (r) { return r.error; })[0];
       if (failed) throw new Error(failed.error.message);
@@ -8423,6 +9070,9 @@
       // The follow-ups after your calls are extra too.
       if (!results[14].error) state.followups = mergeFollowups(results[14].data || []);
       else if (state.view === "today") notice("The follow-ups after your calls could not be read: " + results[14].error.message);
+      // Your working hours are extra too: without them the plan uses the usual ones.
+      if (!results[15].error && results[15].data && results[15].data[0]) state.planSettings = results[15].data[0];
+      else if (results[15].error && state.view === "week") notice("Your working hours could not be read: " + results[15].error.message);
       syncRunPoll();
       var items = results[0].data || [];
       var fetched = await loadSourceItems(state.tasks, items);
@@ -8655,6 +9305,7 @@
   });
 
   $("td-form").addEventListener("submit", function (event) { event.preventDefault(); saveDraft(); });
+  $("td-sched").addEventListener("change", showPinBox);
   $("td-space").addEventListener("change", function () {
     writePref("desk.task-space", $("td-space").value);
     fillProjectChoices($("td-space").value, "");

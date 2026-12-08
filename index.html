@@ -6,8 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
-  <!-- Raise this number, here and on the five files below, with every change, so browsers fetch the new files. -->
-  <meta name="desk-version" content="48">
+  <!-- Raise this number, here and on the six files below, with every change, so browsers fetch the new files. -->
+  <meta name="desk-version" content="49">
   <!-- The page may only load its own files and talk to the Desk's Supabase project. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://sqkstllfyaqrkillnplq.supabase.co wss://sqkstllfyaqrkillnplq.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Desk</title>
@@ -16,7 +16,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="style.css?v=48">
+  <link rel="stylesheet" href="style.css?v=49">
 </head>
 <body>
   <main id="signin" class="signin" hidden>
@@ -128,6 +128,11 @@
             </details>
           </div>
         </div>
+      </section>
+
+      <section aria-labelledby="h-week" data-view="week">
+        <h2 id="h-week">Week</h2>
+        <div id="week-body"></div>
       </section>
 
       <section aria-labelledby="h-work" data-view="work">
@@ -257,7 +262,21 @@
               <select id="td-project"></select>
               <input id="td-project-new" type="text" maxlength="80" placeholder="New project name" aria-label="New project name" hidden></div>
           </div>
+          <div class="td-row">
+            <div><label for="td-est">Time needed</label>
+              <select id="td-est"></select></div>
+            <div><label for="td-start">Not before</label>
+              <input id="td-start" type="date"></div>
+          </div>
+          <div class="td-row">
+            <div><label for="td-sched">On the calendar</label>
+              <select id="td-sched"><option value="auto">Placed automatically</option><option value="fixed">At a fixed time</option><option value="off">Not on the calendar</option></select></div>
+            <div id="td-pin-box" hidden><label for="td-pin">Fixed time</label>
+              <input id="td-pin" type="datetime-local" step="900"></div>
+          </div>
+          <p id="td-when" class="fine" hidden></p>
           <label class="td-urgent"><input id="td-urgent" type="checkbox"> Urgent</label>
+          <label class="td-urgent"><input id="td-hard" type="checkbox"> The due date cannot move</label>
           <details id="td-more" class="td-more">
             <summary>More</summary>
             <div class="fold-body">
@@ -301,9 +320,10 @@
     </dialog>
   </div>
 
-  <script src="vendor/supabase-2.119.0.js?v=48"></script>
-  <script src="config.js?v=48"></script>
-  <script src="format.js?v=48"></script>
-  <script src="app.js?v=48"></script>
+  <script src="vendor/supabase-2.119.0.js?v=49"></script>
+  <script src="config.js?v=49"></script>
+  <script src="format.js?v=49"></script>
+  <script src="plan.js?v=49"></script>
+  <script src="app.js?v=49"></script>
 </body>
 </html>
