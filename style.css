@@ -1582,3 +1582,11 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .wk-grid.wk-two { grid-template-columns: 52px repeat(var(--wk-days, 10), minmax(118px, 1fr)); }
 .wk-two .wk-ev { left: 2px; right: 2px; padding-left: 4px; padding-right: 4px; }
 .wk-two .wk-task { column-gap: 4px; }
+
+/* Version 57: a margin on each side on a wide screen, so nothing sits at the edge of the window */
+@media (min-width: 1000px) {
+  .topbar { padding-left: max(48px, calc((100% - 1680px) / 2 + 48px)); padding-right: max(48px, calc((100% - 1680px) / 2 + 48px)); }
+  main, .updated, .views, .searchbar, .viewbar, .foot { padding-left: 48px; padding-right: 48px; }
+  .tp-head { padding-left: 48px; padding-right: 48px; }
+  .tp-body { padding-left: 48px; padding-right: 48px; }
+}

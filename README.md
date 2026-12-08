@@ -102,6 +102,10 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **The Tasks list** has one more section to match: Today, This week, Next week, In 3 to 4 weeks, Later.
 - **The planner looks about four weeks ahead** (it was two) and no longer uses the old section of a task: a task without a due date stands in as four days from now, so those rank together, the oldest first. Urgent still counts as today.
 
+## Version 57
+
+- On a screen 1000 px wide or more the page keeps a 48 px margin on each side (it was 20), the task page too.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
