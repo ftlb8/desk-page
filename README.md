@@ -168,6 +168,10 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
   filled button), Copy and the link to the message. Hide is at the end, on the right.
 - Prepare, in "tell the Desk what to do", is a filled blue button.
 
+## Version 68
+
+- Closing an opened inbox item also closes its reply or draft panel. What you typed is kept and comes back with Reply.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

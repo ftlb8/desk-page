@@ -886,7 +886,12 @@
     }
 
     rowOpens(r, title, isOpen, function () {
-      if (state.openItems[item.id]) delete state.openItems[item.id]; else state.openItems[item.id] = true;
+      if (state.openItems[item.id]) {
+        delete state.openItems[item.id];
+        // v68: closing the item closes its reply or draft panel too. What you typed is kept and comes back with Reply.
+        var pk = startKey("item", item.id);
+        delete state.startOpen[pk]; delete state.replyNew[pk]; delete state.startAsk[pk]; delete state.replyAsk[pk];
+      } else state.openItems[item.id] = true;
       var fresh = card(item, kind, where);
       node.replaceWith(fresh);
       fresh.querySelector(".row-title").focus({ preventScroll: true });
