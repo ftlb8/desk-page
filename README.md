@@ -162,6 +162,12 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
   Later, Dismiss. "Let the Desk start it" (Start and the instruction box) is folded, in light blue.
 - Nothing opens by itself after Done or Later.
 
+## Version 67
+
+- The reply panel is laid out again: the label with where the reply goes, the text box, then one row with Send (the
+  filled button), Copy and the link to the message. Hide is at the end, on the right.
+- Prepare, in "tell the Desk what to do", is a filled blue button.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

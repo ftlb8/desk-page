@@ -9012,7 +9012,7 @@
     input.value = st.text;
     input.readOnly = st.busy || locked;
     input.addEventListener("input", function () { st.text = input.value; });
-    var go = el("button", "btn", st.busy && !st.answer ? "Preparing..." : "Prepare");
+    var go = el("button", "primary", st.busy && !st.answer ? "Preparing..." : "Prepare");
     go.type = "submit";
     go.disabled = st.busy || locked;
     line.appendChild(input);
@@ -9132,34 +9132,36 @@
         head.appendChild(document.createTextNode(" "));
         head.appendChild(el("span", "kind sent-tag", forward ? "Forwarded" : "Sent"));
       }
+      head.classList.add("reply-head");
+      if (typed && !sentNow && (row.draft_kind === "email" || row.draft_kind === "slack")) {
+        head.appendChild(el("span", "reply-where", row.draft_kind === "email" ? "goes to the same email thread" : "goes to the same Slack thread"));
+      }
       panel.appendChild(head);
       if (forward && !sentNow) panel.appendChild(forwardLine(kind, id, row));
-      if (typed && !sentNow && (row.draft_kind === "email" || row.draft_kind === "slack")) {
-        panel.appendChild(el("p", "fine reply-where", row.draft_kind === "email" ? "Replies in the same email thread" : "Replies in the same Slack thread"));
-      }
       var ta = draftBox(key, where, row);
       ta._ref = { kind: kind, id: id };
       panel.appendChild(ta);
-      var tools = el("div", "actions");
+      var tools = el("div", "actions reply-tools");
       var mark = state.copied[key];
-      tools.appendChild(button(mark === "done" ? "Copied" : mark === "select" ? "Selected, now copy it" : "Copy", "btn", function () { copyDraft(key, ta); }));
+      var copyBtn = button(mark === "done" ? "Copied" : mark === "select" ? "Selected, now copy it" : "Copy", "btn", function () { copyDraft(key, ta); });
       // Send exists only here: the panel of an inbox item or suggestion that has a message and a draft for it.
       var sendBtn = null;
       if (kind === "item" && source && source.messages && (forward || row.draft_kind === "email" || row.draft_kind === "slack") && !sentNow) {
         var flow = state.sendFlow[key];
         var checking = !!flow && flow.phase === "checking";
-        sendBtn = button(checking ? "Checking..." : sendLabel(row), "btn", function () { beginSend(key, id, ta); });
+        sendBtn = button(checking ? "Checking..." : sendLabel(row), "primary", function () { beginSend(key, id, ta); });
         sendBtn.setAttribute("data-send", key);
         tools.appendChild(sendBtn);
       }
+      tools.appendChild(copyBtn);
       var link = source ? sourceLink(source) : null;
-      if (link) tools.appendChild(linkTo(link.href, link.label, "btn"));
+      if (link) tools.appendChild(linkTo(link.href, link.label + " \u2197", "btn"));
+      tools.appendChild(el("span", "fine reply-note", forward ? "Nothing is sent until you press Forward and confirm." : "Nothing is sent until you press Send and confirm."));
       panel.appendChild(tools);
       var box = sendBox(key, id, row);
       if (box) panel.appendChild(box);
       if (forward) panel.appendChild(el("p", "fine", "The original email is forwarded with its attachments, with your note above it and your Gmail signature."));
       if (forward && kind !== "item" && !sentNow) panel.appendChild(el("p", "fine", "To forward it, open the email in your inbox."));
-      panel.appendChild(el("p", "fine", forward ? "Nothing is sent until you press Forward and confirm." : "Nothing is sent until you press Send and confirm."));
       var hint = el("p", "fine", "Fill in the parts in [brackets] before you use it.");
       ta._refresh = function () {
         var open = hasBrackets(ta.value) && !sentNow;
@@ -9171,7 +9173,7 @@
     }
 
     if (kind === "item" || kind === "task") panel.appendChild(instructBox(kind, id, where));
-    var foot = el("div", "actions");
+    var foot = el("div", "actions reply-foot");
     if (busy) {
       var wait = button("Preparing...", "btn subtle", function () {});
       wait.disabled = true;

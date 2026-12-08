@@ -1698,3 +1698,14 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .desk-start .fine { margin: 0; }
 .why-said > details.message > summary { display: none; }
 .why-said > details.message > .fold-body { margin: 0; padding: 0; background: none; border: 0; }
+
+/* ---------- v67: the reply panel ----------
+   The label with where it goes, the text box with room around it, then one row: Send (the filled button), Copy,
+   the link to the message, and the note that nothing is sent without your click. Hide sits at the end, on the right. */
+.start-panel .reply-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0 0 8px; }
+.start-panel .reply-where { font-size: var(--fs-quiet); font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.start-panel textarea.start-draft { display: block; width: 100%; min-height: 96px; margin: 0; }
+.start-panel .reply-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0 !important; }
+.start-panel .reply-tools .reply-note { margin: 0 0 0 4px; flex: 1 1 200px; }
+.start-panel .reply-foot { display: flex; justify-content: flex-end; margin: 8px 0 0 !important; }
+.start-panel .send-box { margin-top: 10px; }
