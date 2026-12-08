@@ -91,6 +91,11 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **Start it** is a fold, closed until you open it, in the opened task and on the task page. It opens by itself while the Desk is preparing something there or has an answer waiting.
 - **The opened task's actions** are one line: Done, Open task, Drop.
 
+## Version 55
+
+- **The Tasks list follows the calendar.** Its sections are Today, This week, Next week and Later, and a task sits where the planner has placed it: today's working day, the rest of this week (to Sunday), next week, or later (which also holds tasks that are off the calendar or found no room). Inside a section tasks are in the order of the calendar. The list rearranges by itself as the plan does. "Next 2-3 weeks" is gone.
+- **No Section to choose.** The Section box is gone from the opened task and the task page. The section a task was given before is still stored (`tasks.horizon`) and still stands in for a due date when the planner ranks a task that has none; a new task counts as "this week". To push a task back use "Not before", Move, or a later due date; to bring it forward use a due date, Urgent, or drag it on the Week grid.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <!-- Raise this number, here and on the seven files below, with every change, so browsers fetch the new files. -->
-  <meta name="desk-version" content="54">
+  <meta name="desk-version" content="55">
   <!-- The page may only load its own files and talk to the Desk's Supabase project. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://sqkstllfyaqrkillnplq.supabase.co wss://sqkstllfyaqrkillnplq.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Desk</title>
@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">
-  <script src="theme.js?v=54"></script>
-  <link rel="stylesheet" href="style.css?v=54">
+  <script src="theme.js?v=55"></script>
+  <link rel="stylesheet" href="style.css?v=55">
 </head>
 <body>
   <main id="signin" class="signin" hidden>
@@ -317,8 +317,8 @@
                 <label for="td-project">Project</label>
                 <select id="td-project"></select>
                 <input id="td-project-new" type="text" maxlength="80" placeholder="New project name" aria-label="New project name" hidden>
-                <label for="td-horizon">Section</label>
-                <select id="td-horizon"><option value="today">Today</option><option value="week">This week</option><option value="weeks">Next 2-3 weeks</option><option value="later">Later</option></select>
+                <label for="td-horizon" hidden>Section</label>
+                <select id="td-horizon" hidden><option value="today">Today</option><option value="week">This week</option><option value="weeks">Next 2-3 weeks</option><option value="later">Later</option></select>
                 <label for="td-asked">Asked by</label>
                 <input id="td-asked" type="text" maxlength="80" placeholder="Nobody in particular">
                 <label class="td-urgent"><input id="td-urgent" type="checkbox"> Urgent</label>
@@ -361,10 +361,10 @@
     </dialog>
   </div>
 
-  <script src="vendor/supabase-2.119.0.js?v=54"></script>
-  <script src="config.js?v=54"></script>
-  <script src="format.js?v=54"></script>
-  <script src="plan.js?v=54"></script>
-  <script src="app.js?v=54"></script>
+  <script src="vendor/supabase-2.119.0.js?v=55"></script>
+  <script src="config.js?v=55"></script>
+  <script src="format.js?v=55"></script>
+  <script src="plan.js?v=55"></script>
+  <script src="app.js?v=55"></script>
 </body>
 </html>

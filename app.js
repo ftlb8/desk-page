@@ -95,7 +95,7 @@
     openItems: {},    // ids of inbox items and suggestions you opened in their list
     openSteps: {},    // ids of tasks whose Steps fold you opened (kept for this page session only)
     sourceItems: {},  // id -> the inbox item a task was made from, when it is not among the loaded items (closed or older)
-    openSections: { today: true, week: true, weeks: false, later: false }, // task sections you opened or closed
+    openSections: { today: true, week: true, next: false, later: false }, // task sections you opened or closed
     folds: {},        // the fixed folds (tray, Later, Closed, Decisions, ...) you opened
     query: "",        // what is typed in the search box
     reviewing: {},    // ids of plans whose review is running
@@ -1478,7 +1478,7 @@
 
   function detailsBox(task) {
     var box = sect("Details", "sect-details");
-    var pid = "tk-project-" + task.id, sid = "tk-section-" + task.id;
+    var pid = "tk-project-" + task.id;
     var r1 = el("div", "det-row");
     var l1 = el("label", "fine", "Project");
     l1.htmlFor = pid;
@@ -1492,20 +1492,6 @@
     pick.addEventListener("change", function () { saveTask(task.id, { project_id: pick.value ? Number(pick.value) : null }); });
     r1.appendChild(l1); r1.appendChild(pick);
     box.appendChild(r1);
-    var r2 = el("div", "det-row");
-    var l2 = el("label", "fine", "Section");
-    l2.htmlFor = sid;
-    var when = document.createElement("select");
-    when.id = sid;
-    HORIZONS.forEach(function (h) {
-      var o = el("option", null, h.label);
-      o.value = h.id;
-      o.selected = horizonOf(task) === h.id;
-      when.appendChild(o);
-    });
-    when.addEventListener("change", function () { saveTask(task.id, { horizon: when.value }); });
-    r2.appendChild(l2); r2.appendChild(when);
-    box.appendChild(r2);
     var urgentBox = el("label", "task-urgent");
     var urgentTick = document.createElement("input");
     urgentTick.type = "checkbox";
@@ -4633,6 +4619,36 @@
     { id: "weeks", label: "Next 2-3 weeks" },
     { id: "later", label: "Later" },
   ];
+  // The sections of the Tasks list. A task sits where the planner has placed it: today, the rest of this week,
+  // next week, or later (which also holds what is not on the calendar and what found no room).
+  var PLAN_SECTIONS = [
+    { id: "today", label: "Today" },
+    { id: "week", label: "This week" },
+    { id: "next", label: "Next week" },
+    { id: "later", label: "Later" },
+  ];
+
+  function planSection(task) {
+    var list = state.plan && state.plan.when[task.id];
+    if (!list || !list.length) return "later";
+    var s = plannerSettings();
+    var day = Plan.workDayOf(list[0].start, s);
+    var today = Plan.workDayOf(Date.now(), s);
+    if (day <= today) return "today";
+    var nextMonday = Plan.addDays(today, (8 - new Date(today).getDay()) % 7 || 7);
+    if (day < nextMonday) return "week";
+    if (day < Plan.addDays(nextMonday, 7)) return "next";
+    return "later";
+  }
+
+  // In the order of the calendar; what is not on it goes last, by due date.
+  function byPlannedTime(a, b) {
+    var x = state.plan && state.plan.when[a.id], y = state.plan && state.plan.when[b.id];
+    if (x && y) return x[0].start - y[0].start;
+    if (x || y) return x ? -1 : 1;
+    return taskOrder(a, b);
+  }
+
   var REPEAT_PILL = { daily: "daily", weekly: "weekly", biweekly: "every 2 weeks", monthly: "monthly" };
 
   // The project of a task as written on its row: "Name", or "Parent \u203a Topic" for a topic.
@@ -4999,7 +5015,7 @@
       writePref("desk.space", "all");
     }
     state.project = null;
-    state.openSections[horizonOf(task)] = true;
+    state.openSections[planSection(task)] = true;
     state.openTasks[task.id] = true;
     render();
     var row = onPage('[data-task="' + task.id + '"]');
@@ -5112,9 +5128,9 @@
       });
       group("nodate", "No date", urgentFirst(open.filter(function (t) { return !t.due_on; })));
     } else {
-      HORIZONS.forEach(function (h) {
-        var rows = open.filter(function (t) { return horizonOf(t) === h.id; }).sort(taskOrder);
-        rows = urgentFirst(rows);
+      // The sections follow the calendar: where the planner has put each task. They rearrange as the plan does.
+      PLAN_SECTIONS.forEach(function (h) {
+        var rows = open.filter(function (t) { return planSection(t) === h.id; }).sort(byPlannedTime);
         if (needles.length && !rows.length) return;
         list.appendChild(taskSection(h.id, h.label, rows, true));
       });
