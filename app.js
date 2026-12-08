@@ -56,6 +56,7 @@
     dueAsk: null,      // { id, to }: a due date that cannot move is about to be changed
     sumEdit: null,     // { id, text } while a task's summary is being rewritten in place
     startIt: {},       // task id -> { kind, text, error }: what you chose under Start it
+    startOpen2: {},    // task ids whose Start it fold you opened (true) or closed (false)
     ctx: {},           // item id -> { loading, rows, mode, error }: the conversation around its message
     ctxOpen: {},       // item ids whose conversation fold is open
     ctxMore: {},       // item ids for which earlier messages were asked for
@@ -1668,6 +1669,7 @@
     var c = startChoice(task);
     var text = trimmed(c.text);
     c.error = "";
+    state.startOpen2[task.id] = true;
     if (!c.kind) { c.error = "Choose what you want first: a reply, a doc, a sheet or a plan."; render(); return; }
     if (c.kind === "reply") {
       runInstruct("task", task.id, "Draft a reply." + (text ? " " + text : ""));
@@ -1737,6 +1739,20 @@
     return box;
   }
 
+  // Start it sits in a fold that is closed until you open it. It opens by itself while the Desk is preparing
+  // something there or has an answer waiting, and remembers your choice otherwise.
+  function startFold(task, where, className) {
+    var st = insState(startKey("task", task.id));
+    var c = startChoice(task);
+    var fold = el("details", "start-fold " + className);
+    var chosen = state.startOpen2[task.id];
+    fold.open = chosen === undefined ? !!(st.busy || st.answer || st.error || c.error) : !!chosen;
+    fold.appendChild(el("summary", "start-sum", "Start it"));
+    fold.addEventListener("toggle", function () { state.startOpen2[task.id] = fold.open; });
+    fold.appendChild(startItBox(task, where));
+    return fold;
+  }
+
   // The task opened in a list: context on the left, doing on the right.
   function taskCard(task, row, where, extra) {
     var open = task.status === "open";
@@ -1758,18 +1774,14 @@
       main.appendChild(whyBox);
     }
     main.appendChild(summaryBox(task));
-    if (open) {
-      var startBox = sect("Start it", "sect-start");
-      startBox.appendChild(startItBox(task, where));
-      main.appendChild(startBox);
-    }
+    if (open) main.appendChild(startFold(task, where, "sect sect-start"));
     if (open) {
       rail.appendChild(dueBox(task));
       rail.appendChild(detailsBox(task));
     }
     var actions = el("div", "actions tcard-acts");
     if (open) actions.appendChild(button("Done", "primary", function () { finishTask(task, row); }));
-    actions.appendChild(button("Open the task page", "btn", function () { openTask(task); }));
+    actions.appendChild(button("Open task", "btn", function () { openTask(task); }));
     if (open) actions.appendChild(button("Drop", "btn subtle", function () {
       saveTask(task.id, { status: "dropped", done_at: new Date().toISOString() });
       toast("Task dropped.", function () { saveTask(task.id, { status: "open", done_at: null }); });
@@ -1792,7 +1804,7 @@
     var box = $("td-start");
     box.textContent = "";
     $("td-start-box").hidden = !task || task.status !== "open";
-    if (task && task.status === "open") box.appendChild(startItBox(task, "page"));
+    if (task && task.status === "open") box.appendChild(startFold(task, "page", "start-fold-page"));
     drawPageMade(task);
   }
 
@@ -4685,23 +4697,27 @@
 
   // The quiet line under the title: the project (a button that shows its tasks, in Tasks), how it repeats, its steps, and the
   // first line of its background.
+  // The project of a task as a chip with its organisation's dot; in Tasks and Today it shows that project's tasks.
+  function projectChip(task, where) {
+    var name = projectName(task);
+    if (!name) return null;
+    var chip;
+    if (where === "tasks" || where === "today") {
+      chip = button(name, "project-chip org-" + task.space, function (event) {
+        event.stopPropagation();
+        state.project = task.project_id;
+        if (where === "today") showView("tasks"); else render();
+      });
+      chip.title = "Show the tasks of this project";
+    } else {
+      chip = el("span", "project-chip org-" + task.space, name);
+    }
+    chip.insertBefore(orgDot(task.space), chip.firstChild);
+    return chip;
+  }
+
   function taskSub(task, where) {
     var parts = [];
-    var name = projectName(task);
-    if (name) {
-      var chip;
-      if (where === "tasks" || where === "today") {
-        chip = button(name, "project-chip org-" + task.space, function () {
-          state.project = task.project_id;
-          if (where === "today") showView("tasks"); else render();
-        });
-        chip.title = "Show the tasks of this project";
-      } else {
-        chip = el("span", "project-chip org-" + task.space, name);
-      }
-      chip.insertBefore(orgDot(task.space), chip.firstChild);
-      parts.push(chip);
-    }
     var asked = askedNode(task);
     if (asked) parts.push(asked);
     if (task.status === "open") {
@@ -4945,6 +4961,8 @@
     rowSub(r, taskSub(task, where));
     var all = taskPills(task);
     all.slice(0, 2).forEach(function (x) { r.state.appendChild(x); });
+    var pchip = projectChip(task, where);
+    if (pchip) r.date.appendChild(pchip);
     if (open && task.due_on) {
       var due = duePill(task.due_on);
       var n = daysFrom(task.due_on);

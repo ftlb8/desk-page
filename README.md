@@ -18,7 +18,7 @@ The backend (collector, database rules, agents) is in the private repository `ft
 | `format.js` | Makes message text readable: drops quoted history, signatures and mailing footers from email, turns long links into short labels, reads Google Docs comment notices into file, comments and link, and renders Slack formatting. Returns plain data; never HTML. |
 | `plan.js` | The planner: given the open tasks, the meetings and your working hours, it returns when each task can be done. It only computes; it reads and writes nothing. |
 | `theme.js` | Light, dark or following the device: sets `data-theme` on the page from your choice and runs the Theme button. |
-| `style.css` | Styling, light and dark, built on the design rules below (tokens and shared classes at the top of the file). The page is up to 1240 px wide; from 1000 px wide Today, Inbox, Tasks, Meetings and Notes use two columns, and below that everything is one column. A list narrower than 520 px (a phone, the tray) stacks each row into two lines. |
+| `style.css` | Styling, light and dark, built on the design rules below (tokens and shared classes at the top of the file). The page is up to 1680 px wide; from 1000 px wide Today, Inbox, Tasks, Meetings and Notes use two columns, and below that everything is one column. A list narrower than 520 px (a phone, the tray) stacks each row into two lines. |
 | `config.js` | Project address and publishable key. |
 | `vendor/supabase-2.119.0.js` | The Supabase browser library, copied in unchanged from the npm package `@supabase/supabase-js` 2.119.0 so the page loads nothing from other sites. |
 
@@ -83,6 +83,13 @@ The backend (collector, database rules, agents) is in the private repository `ft
 - **Start it** replaces Plan and "tell the Desk what to do": Draft a reply, Create a doc, Create a sheet, Write a plan, then one box for the details. A reply is prepared as a draft; a plan goes to Work. The Desk cannot create a Google file yet: for a doc or a sheet it plans the content for you to paste, and says so.
 - **The task page** is the editor laid out as a page. On top: Back, Mark done, Drop, Cancel, Save. Left: the name, why it is on your list, Summary, Notes, Steps, Start it. Right: Due (with not before, time needed, on the calendar, repeats), Details (project, section, asked by, Urgent; the organisation only for a new task, because a task stays in its organisation), the project, related open work, History (worked out from what the Desk knows: where it came from, its first due date and slips, the Desk's work on it, when it is planned). Below: Documents, what the Desk made for the task and the links you keep with it.
 - **Urgent first.** In the planner an urgent task takes the next time that holds it, ahead of the protected block and of everything not urgent, which moves later.
+
+## Version 54
+
+- **Wider.** The page is up to 1680 px wide (it was 1240), so an opened task has room for its two columns. The task page follows.
+- **The task's line:** the project chip sits on the line of the state and the date, just before the due date.
+- **Start it** is a fold, closed until you open it, in the opened task and on the task page. It opens by itself while the Desk is preparing something there or has an answer waiting.
+- **The opened task's actions** are one line: Done, Open task, Drop.
 
 ## Releasing a change
 
