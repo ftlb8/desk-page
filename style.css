@@ -1709,3 +1709,50 @@ button.project-chip:hover { border-color: var(--org, var(--muted)); }
 .start-panel .reply-tools .reply-note { margin: 0 0 0 4px; flex: 1 1 200px; }
 .start-panel .reply-foot { display: flex; justify-content: flex-end; margin: 8px 0 0 !important; }
 .start-panel .send-box { margin-top: 10px; }
+
+/* ---------- v69: Reminders ----------
+   A reminder is a date you must not miss (the key_dates table). The Reminders view lists them soonest first, tinted
+   by organisation like the plan; the same reminder on several dates is one line. On the Week grid the reminders of a
+   day sit in a row under the hours. */
+.rem-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 20px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.rem-add input[type="text"] { flex: 1 1 280px; min-width: 0; }
+.rem-add input, .rem-add select { min-height: 36px; }
+.rem-add .rem-error { flex: 1 1 100%; margin: 0; }
+.rem-group { margin: 0 0 20px; }
+.rem-head { display: flex; gap: 8px; align-items: baseline; margin: 0 2px 8px; }
+.rem-name { margin: 0; font-size: var(--fs-title-sm); font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.rem-list { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.rem-list > .kd-form { margin: 0; padding: 12px 14px; border-top: 1px solid var(--line); }
+.rem-row { display: flex; gap: 14px; align-items: flex-start; padding: 10px 14px 10px 9px; border-top: 1px solid var(--line); background: var(--org-tint, var(--surface)); }
+.rem-row.org { border-left-width: 5px; }
+.rem-row:first-child { border-top: 0; }
+.rem-when { flex: none; width: 84px; display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
+.rem-day { font-size: var(--fs-body); font-weight: 600; }
+.rem-row.is-due .rem-day { color: var(--warning); }
+.rem-row.is-late .rem-day { color: var(--danger); }
+.rem-date { font-size: var(--fs-quiet); color: var(--muted); }
+.rem-main { flex: 1 1 auto; min-width: 0; }
+.rem-text { margin: 0; font-size: var(--fs-title-sm); line-height: var(--row-line); overflow-wrap: anywhere; }
+.rem-sub { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--fs-quiet); color: var(--muted); }
+.rem-sub:empty { display: none; }
+.rem-chip { display: inline-block; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.75rem; line-height: 1.6; color: var(--muted); white-space: nowrap; }
+button.rem-chip { cursor: pointer; }
+button.rem-chip:hover { border-color: var(--ink); color: var(--ink); }
+.rem-note, .rem-dates { margin: 4px 0 0; font-size: var(--fs-quiet); color: var(--muted); overflow-wrap: anywhere; }
+.rem-acts { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; max-width: 46%; }
+.rem-found { margin: 0; }
+@media (max-width: 760px) {
+  .rem-row { flex-wrap: wrap; }
+  .rem-acts { flex: 1 1 100%; max-width: none; justify-content: flex-start; padding-left: 98px; }
+  .rem-add > * { flex: 1 1 100%; }
+}
+.wk-foot-corner, .wk-foot { border-top: 1px solid var(--line); padding: 6px; min-width: 0; }
+.wk-foot-corner { font-size: 0.6875rem; color: var(--muted); padding: 8px 4px; overflow: hidden; text-overflow: ellipsis; }
+.wk-foot { border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.wk-foot.is-today { background: var(--surface); }
+.wk-rem { display: block; width: 100%; text-align: left; padding: 3px 6px; border: 1px dashed var(--org-edge, var(--line)); border-radius: var(--radius-ctl); background: var(--org-tint, var(--surface)); font-size: 0.75rem; line-height: 1.3; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wk-rem.org { border-left: 3px solid var(--org); }
+.wk-rem.is-late { border-color: var(--danger); color: var(--danger); }
+.wk-foot-list { border: 0; border-top: 1px solid var(--line); padding: 8px 12px; }
+.wk-foot-name { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.wk-foot-corner { font-size: 0.625rem; padding: 9px 2px 0 4px; overflow: visible; white-space: nowrap; }

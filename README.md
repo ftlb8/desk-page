@@ -172,6 +172,20 @@ narrow column holds Quick capture, the inbox, Coming up, After your calls and Wo
 
 - Closing an opened inbox item also closes its reply or draft panel. What you typed is kept and comes back with Reply.
 
+## Version 69
+
+Key dates are called reminders everywhere, and have a view of their own.
+
+- Reminders view (a tab after Projects, with a count of those due tomorrow, today or overdue): a quick-add line
+  (what, the date, a repeat, the organisation, a project), then every open reminder soonest first in three groups
+  (Due now, In the next two weeks, Later), tinted by organisation, each with Add to plan, Done, Edit and Remove.
+- The same reminder on several dates (same organisation, project and words, ignoring a bracket at the end) is one
+  line with its next date and "n more dates".
+- A reminder can repeat every week, month or year (`key_dates.repeat`): marking it done adds the next one; Undo
+  takes that back.
+- Week: the reminders of each day sit in a row under the grid (and under each day's list on a phone). One that falls
+  on a day the grid does not show goes to the last shown day before it; overdue ones sit on today.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

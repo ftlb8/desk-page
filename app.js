@@ -25,6 +25,7 @@
     { id: "week", label: "Week" },
     { id: "work", label: "Work" },
     { id: "projects", label: "Projects" },
+    { id: "reminders", label: "Reminders" },
     { id: "meetings", label: "Meetings" },
     { id: "notes", label: "Notes" },
     { id: "links", label: "Links" },
@@ -79,13 +80,15 @@
     changesAll: false, // "Show all" is on in the What changed strip
     log: {},          // project id -> { rows, loading, error }: the whole log of a project, loaded when its page is first opened
     fix: null,        // { id, where, text, error } while a change line is being corrected
-    keyDates: [],     // proposed and open key dates, and the ones done in the last 30 days
-    kdForm: null,     // { pageId, date, last, text, note, warn, about, error, saving } while a key date is being added
-    kdEdit: null,     // { id, date, last, text, note, warn, about, error, saving } while a key date is being edited
-    kdAsk: null,      // id of the key date you are being asked about removing
-    kdMore: {},       // ids of key dates whose More you opened on Today
+    keyDates: [],     // proposed and open reminders, and the ones done in the last 30 days
+    remForm: null,    // the quick-add line of the Reminders view: { text, date, repeat, space, about, error, saving }
+    remOpen: {},      // series key -> true while the other dates of a repeating reminder are listed
+    kdForm: null,     // { pageId, date, last, text, note, warn, about, error, saving } while a reminder is being added
+    kdEdit: null,     // { id, date, last, text, note, warn, about, error, saving } while a reminder is being edited
+    kdAsk: null,      // id of the reminder you are being asked about removing
+    kdMore: {},       // ids of reminders whose More you opened on Today
     kdDone: {},       // project pages whose Done fold you opened
-    kdAll: false,     // "Show all" is on in the Key dates list of the Projects tab
+    kdAll: false,     // "Show all" is on in the Reminders list of the Projects tab
     addLine: null,    // { pageId, projectId, date, text, error, saving } while a line is being added
     upd: {},          // project page id -> { text, date, about, error, saving }: the Add an update box
     updEdit: null,    // { id, pageId, text, date, error, saving } while one of your updates is edited in place
@@ -1300,7 +1303,8 @@
     var workRows = renderWork();
     var linkRows = renderLinks();
     var weekRows = renderWeek();
-    var lists = state.view !== "meetings" && state.view !== "notes" && state.view !== "work" && state.view !== "links" && state.view !== "week";
+    var remRows = renderReminders();
+    var lists = state.view !== "meetings" && state.view !== "notes" && state.view !== "work" && state.view !== "links" && state.view !== "week" && state.view !== "reminders";
     $("box-later").hidden = !lists || inTasks || !groups.later.length;
     $("box-closed").hidden = !lists || inTasks || !groups.closed.length;
 
@@ -1314,6 +1318,7 @@
     else if (state.view === "work") found += workRows;
     else if (state.view === "links") found += linkRows;
     else if (state.view === "week") found += weekRows;
+    else if (state.view === "reminders") found += remRows;
     else found += meetingCards;
 
     document.querySelectorAll("[data-view]").forEach(function (section) {
@@ -1338,7 +1343,7 @@
     var openTasks = state.tasks.filter(function (t) {
       return t.status === "open" && (state.filter === "all" || t.space === state.filter);
     }).length;
-    var counts = { inbox: waitingCount, tasks: openTasks, work: state.runs.filter(function (r) { return r.status === "needs_you" && inFilter(r); }).length, meetings: meetingsLeftToday() };
+    var counts = { inbox: waitingCount, tasks: openTasks, work: state.runs.filter(function (r) { return r.status === "needs_you" && inFilter(r); }).length, meetings: meetingsLeftToday(), reminders: state.keyDates.filter(function (k) { return k.status === "open" && inFilter(k) && daysTo(k.on_date) <= 1; }).length };
     var views = $("views");
     views.textContent = "";
     VIEWS.forEach(function (v) {
@@ -2686,6 +2691,16 @@
       }
       grid.appendChild(col);
     });
+    // v69: the reminders of each day sit in a row under the grid: on the day, not inside the hours.
+    var rems = weekReminders(days, today);
+    if (rems.some(function (r) { return r.length; })) {
+      grid.appendChild(el("div", "wk-foot-corner", "Reminders"));
+      days.forEach(function (d0, i) {
+        var cell = el("div", "wk-foot" + (d0 === today ? " is-today" : "") + (monday(d0) ? " wk-newweek" : ""));
+        rems[i].forEach(function (x) { cell.appendChild(weekReminderChip(x)); });
+        grid.appendChild(cell);
+      });
+    }
     wrap.appendChild(grid);
     wkGeo = { yMin: yMin, bands: bands, total: total, days: days, cols: cols };
     return wrap;
@@ -2706,6 +2721,13 @@
       var body = el("div", "tsec-body plan-list");
       list.forEach(function (e) { body.appendChild(planRow(e, now)); });
       if (!list.length) body.appendChild(el("p", "empty plan-empty", "Nothing planned."));
+      var dayRems = state.keyDates.filter(function (k) { return k.status === "open" && inFilter(k) && k.on_date === Plan.dayKey(d0); });
+      if (dayRems.length) {
+        var remBox = el("div", "wk-foot wk-foot-list");
+        remBox.appendChild(el("span", "wk-foot-name", "Reminders"));
+        dayRems.forEach(function (k) { remBox.appendChild(weekReminderChip({ k: k })); });
+        body.appendChild(remBox);
+      }
       var addLine = el("div", "wk-add");
       addLine.appendChild(button("Add a task for this day", "quiet", function () {
         var space = state.filter !== "all" ? state.filter : readPref("desk.task-space", "metaculus");
@@ -4238,7 +4260,7 @@
 
     var job = state.refresh[p.id];
     var scratch = el("div", "upd-scratch");
-    scratch.appendChild(el("p", "fine", "Rebuilds this text from the change log, your updates, open tasks and key dates only, ignoring the current wording."));
+    scratch.appendChild(el("p", "fine", "Rebuilds this text from the change log, your updates, open tasks and reminders only, ignoring the current wording."));
     var again = button("Rewrite from scratch", "btn small subtle", function () { refreshProjects(p.id, [p.id], true); });
     again.disabled = !!(job && job.busy);
     scratch.appendChild(again);
@@ -4637,12 +4659,12 @@
     var near = keys.filter(function (k) { return keyTone(k) === "ahead" && keyInWindow(k); })[0];
     var review = p.review && typeof p.review === "object" ? p.review : {};
     var plural = function (n, one) { return n + " " + one + (n === 1 ? "" : "s"); };
-    if (late) return { level: "needs", tone: "now", text: "Key date " + keyCount(daysTo(late.on_date)) };
+    if (late) return { level: "needs", tone: "now", text: "Reminder " + keyCount(daysTo(late.on_date)) };
     if (overdue) return { level: "needs", tone: "now", text: plural(overdue, "overdue task") };
     if (urgent) return { level: "needs", tone: "now", text: plural(urgent, "urgent task") };
-    if (due) return { level: "needs", tone: "soon", text: "Key date " + (daysTo(due.on_date) === 0 ? "today" : "due, last day " + keyDay(due.hard_limit || due.on_date)) };
+    if (due) return { level: "needs", tone: "soon", text: "Reminder " + (daysTo(due.on_date) === 0 ? "today" : "due, last day " + keyDay(due.hard_limit || due.on_date)) };
     if (!isArea(p) && review.attention && !reviewOvertaken(p)) return { level: "needs", tone: "soon", text: "Review: " + String(review.attention) };
-    if (near) return { level: "needs", tone: "soon", text: "Key date " + keyCount(daysTo(near.on_date)) };
+    if (near) return { level: "needs", tone: "soon", text: "Reminder " + keyCount(daysTo(near.on_date)) };
     var last = lastChangeOf(p);
     var week = localDay(new Date(Date.now() - 6 * DAY));
     if (last && last.changed_on >= week) {
@@ -4671,7 +4693,7 @@
     var nextKey = keyDatesOf(p).filter(function (k) { return k.status === "open"; }).sort(byKeyDate)[0];
     if (nextKey) {
       var kd = el("span", "kd-next", keyDay(nextKey.on_date));
-      kd.title = "Next key date: " + nextKey.text;
+      kd.title = "Next reminder: " + nextKey.text;
       r.date.appendChild(kd);
     }
     var n = openTasksOf(p).length;
@@ -4712,7 +4734,7 @@
     var title = button("Unsorted", "title row-title", function () {});
     r.main.appendChild(title);
     var looseKeys = unsortedKeys();
-    rowSub(r, [el("span", "reason", looseKeys.length ? "Tasks and key dates that are not in a project yet." : "Tasks that are not in a project yet.")]);
+    rowSub(r, [el("span", "reason", looseKeys.length ? "Tasks and reminders that are not in a project yet." : "Tasks that are not in a project yet.")]);
     var today = localDay();
     var hot = tasks.filter(function (t) { return t.urgent || (t.due_on && t.due_on < today); }).length;
     r.state.appendChild(hot ? stateText(hot + (hot === 1 ? " urgent or overdue task" : " urgent or overdue tasks"), "now") : stateText(countText(tasks), tasks.length ? "" : "quiet"));
@@ -6286,7 +6308,7 @@
     { key: "runNeed", view: "work", text: function (n) { return n + (n === 1 ? " run needs you" : " runs need you"); } },
     { key: "runDone", view: "work", text: function (n) { return n + (n === 1 ? " run finished" : " runs finished"); } },
     { key: "changes", view: "projects", text: function (n) { return n + (n === 1 ? " project update" : " project updates"); } },
-    { key: "keys", view: "projects", text: function (n) { return n + (n === 1 ? " key date needs you" : " key dates need you"); } },
+    { key: "keys", view: "projects", text: function (n) { return n + (n === 1 ? " reminder needs you" : " reminders need you"); } },
   ];
 
   function goToNew(space, view) {
@@ -6735,8 +6757,8 @@
   // Something that has to happen on or by a day and is not a task. The text and the note may have been written by a
   // model from other people's content: they are plain text only, never linked and never HTML.
 
-  var KD_COLS = "id, space, project_id, on_date, hard_limit, text, note, warn_days, status, origin, task_id, created_at, done_at";
-  var KD_DONE_DAYS = 30;  // how far back the page loads key dates that are done
+  var KD_COLS = "id, space, project_id, on_date, hard_limit, text, note, warn_days, status, origin, task_id, created_at, done_at, repeat";
+  var KD_DONE_DAYS = 30;  // how far back the page loads reminders that are done
   var KD_AHEAD = 60;      // the Projects list looks this many days ahead
   var KD_FIRST = 5;       // lines shown before "Show all"
   var KD_FAIL = "That did not save: ";
@@ -6864,9 +6886,48 @@
     await load();
   }
 
+  // The day a repeating reminder comes next: a week, a month or a year after `day` (the end of the month when the
+  // next month is shorter).
+  function nextRepeatDay(day, repeat) {
+    var m = KD_DAY.exec(String(day || ""));
+    if (!m) return null;
+    var y = Number(m[1]), mo = Number(m[2]) - 1, d = Number(m[3]);
+    var next;
+    if (repeat === "weekly") next = new Date(Date.UTC(y, mo, d + 7));
+    else if (repeat === "monthly" || repeat === "yearly") {
+      var ty = repeat === "yearly" ? y + 1 : y + (mo === 11 ? 1 : 0);
+      var tm = repeat === "yearly" ? mo : (mo + 1) % 12;
+      var last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+      next = new Date(Date.UTC(ty, tm, Math.min(d, last)));
+    } else return null;
+    return next.toISOString().slice(0, 10);
+  }
+
+  // Adds the next reminder of a repeating one. Answers with the new row's id, or null.
+  async function addNextKey(k) {
+    var on = nextRepeatDay(k.on_date, k.repeat);
+    if (!on) return null;
+    var gap = k.hard_limit ? dayNumber(k.hard_limit) - dayNumber(k.on_date) : null;
+    var row = {
+      space: k.space, project_id: k.project_id === undefined ? null : k.project_id, on_date: on,
+      hard_limit: gap === null || isNaN(gap) ? null : new Date((dayNumber(on) + gap) * DAY).toISOString().slice(0, 10),
+      text: k.text, note: k.note || null, warn_days: warnDays(k), status: "open", origin: "you", repeat: k.repeat,
+    };
+    var res = await sb.from("key_dates").insert(row).select(KD_COLS).single();
+    if (res.error || !res.data) { notice("Marked done, but the next one could not be added: " + (res.error ? res.error.message : "unknown error")); return null; }
+    await load();
+    return res.data.id;
+  }
+
   function keyDone(k) {
+    var added = null;
     saveKey(k.id, { status: "done", done_at: new Date().toISOString() }, function () {
-      toast("Marked done.", function () { saveKey(k.id, { status: "open", done_at: null }); });
+      var next = k.repeat ? nextRepeatDay(k.on_date, k.repeat) : null;
+      toast(next ? "Marked done. Next: " + keyDate(next) + "." : "Marked done.", async function () {
+        if (added !== null) { await sb.from("key_dates").delete().eq("id", added); }
+        saveKey(k.id, { status: "open", done_at: null });
+      });
+      if (k.repeat) addNextKey(k).then(function (id) { added = id; });
     });
   }
 
@@ -6891,14 +6952,14 @@
     task.due_on = k.on_date;
     task.project_id = k.project_id === undefined ? null : k.project_id;
     task.keyDateId = k.id;
-    showDialog(task, "Made from a key date. The key date stays open.");
+    showDialog(task, "Made from a reminder. The reminder stays open.");
   }
 
   async function linkKeyTask(keyId, taskId) {
     var k = keyById(keyId);
     if (k) k.task_id = taskId;
     var res = await sb.from("key_dates").update({ task_id: taskId }).eq("id", keyId);
-    if (res.error) notice("The task was saved, but it could not be linked to the key date: " + res.error.message);
+    if (res.error) notice("The task was saved, but it could not be linked to the reminder: " + res.error.message);
   }
 
   function focusKey(id, selector) {
@@ -6965,7 +7026,7 @@
     }
     if (where === "page" && open) {
       if (state.kdAsk !== null && sameId(state.kdAsk, k.id)) {
-        actions.appendChild(el("span", "note-ask", "Remove this key date?"));
+        actions.appendChild(el("span", "note-ask", "Remove this reminder?"));
         actions.appendChild(button("Yes, remove", "btn small danger", function () { removeKey(k); }));
         actions.appendChild(button("Keep", "btn small kd-keep", function () { state.kdAsk = null; render(); focusKey(k.id, ".kd-remove"); }));
       } else {
@@ -6974,7 +7035,7 @@
           state.kdForm = null;
           state.kdEdit = {
             id: k.id, date: k.on_date, last: k.hard_limit || "", text: String(k.text || ""), note: String(k.note || ""),
-            warn: String(warnDays(k)), about: k.project_id === null || k.project_id === undefined ? "" : String(k.project_id), error: "", saving: false,
+            warn: String(warnDays(k)), about: k.project_id === null || k.project_id === undefined ? "" : String(k.project_id), repeat: k.repeat || "", error: "", saving: false,
           };
           render();
           var first = onPage("#ke-date");
@@ -7029,6 +7090,7 @@
       text: String(form.text).trim(),
       note: String(form.note || "").trim() || null,
       warn_days: Number(String(form.warn).trim()),
+      repeat: REPEAT_WORDS[form.repeat] ? form.repeat : null,
     };
   }
 
@@ -7153,6 +7215,15 @@
       about.addEventListener("change", function () { form.about = about.value; });
       field(more, pre + "about", "About", about);
     }
+    var rpt = document.createElement("select");
+    [["", "Does not repeat"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]].forEach(function (x) {
+      var o = el("option", null, x[1]);
+      o.value = x[0];
+      rpt.appendChild(o);
+    });
+    rpt.value = form.repeat || "";
+    rpt.addEventListener("change", function () { form.repeat = rpt.value; });
+    field(more, pre + "repeat", "Repeats", rpt);
     box.appendChild(more);
 
     if (form.error) {
@@ -7188,7 +7259,7 @@
 
   // The "Key dates" section of a project page (p), or of the Unsorted card (p is null).
   function keyDatesSection(inside, p) {
-    inside.appendChild(label("Key dates"));
+    inside.appendChild(label("Reminders"));
     var mine = p ? keyDatesOf(p) : unsortedKeys();
     var open = mine.filter(function (k) { return k.status === "open"; }).sort(byKeyDate);
     var proposed = mine.filter(function (k) { return k.status === "proposed"; }).sort(byKeyDate);
@@ -7197,7 +7268,7 @@
     });
     var list = el("div", "rows kd-list");
     list.setAttribute("data-keydates", p ? p.id : "unsorted");
-    if (!open.length && !proposed.length) list.appendChild(el("p", "empty", "You have no open key dates here."));
+    if (!open.length && !proposed.length) list.appendChild(el("p", "empty", "You have no open reminders here."));
     open.forEach(function (k) { list.appendChild(keyLine(k, "page", p)); });
     proposed.forEach(function (k) { list.appendChild(keyLine(k, "page", p)); });
     inside.appendChild(list);
@@ -7217,7 +7288,7 @@
       inside.appendChild(keyForm(state.kdForm, p, null));
     } else {
       var row = el("p", "plan-links");
-      row.appendChild(button("Add a key date", "btn small", function () {
+      row.appendChild(button("Add a reminder", "btn small", function () {
         state.kdEdit = null;
         state.kdForm = { pageId: p.id, date: "", last: "", text: "", note: "", warn: "7", about: String(p.id), error: "", saving: false };
         render();
@@ -7240,11 +7311,11 @@
     var due = rows.filter(function (k) { return keyTone(k) === "warn"; }).length;
     var extra = late ? stateText(late + " late", "now", "bar-time") : due ? stateText(due + " due", "soon", "bar-time")
       : rows.length ? el("span", "bar-time meta", "next " + keyDay(rows[0].on_date)) : null;
-    var bar = makeBar("keydates", "Key dates in the next " + KD_AHEAD + " days", rows.length, extra, false, "project-keydates");
+    var bar = makeBar("keydates", "Reminders in the next " + KD_AHEAD + " days", rows.length, extra, false, "project-keydates");
     box.appendChild(bar.box);
     var body = el("div", "rows kd-rows");
     if (!rows.length) {
-      body.appendChild(el("p", "empty", "You have no key dates in the next " + KD_AHEAD + " days."));
+      body.appendChild(el("p", "empty", "You have no reminders in the next " + KD_AHEAD + " days."));
     } else {
       var shown = state.kdAll ? rows : rows.slice(0, KD_FIRST);
       shown.forEach(function (k) { body.appendChild(keyLine(k, "list", null)); });
@@ -7259,6 +7330,237 @@
     }
     bar.body.appendChild(body);
     return rows.length;
+  }
+
+  // ----- The Reminders view -----
+  // Every open reminder of the organisations you picked, soonest first. The same reminder on several dates (payroll,
+  // say) is one line with its next date and how many more there are; a reminder with a repeat adds its next date when
+  // you mark it done.
+
+  var REPEAT_WORDS = { weekly: "every week", monthly: "every month", yearly: "every year" };
+
+  // What makes two reminders "the same one on another date": the organisation, the project and the words, without a
+  // bracket at the end ("(pay day 12/15/2026)", "(Dec 2026)").
+  function seriesName(k) { return String(k.text || "").replace(/\s*\([^)]*\)\s*$/, "").replace(/\s+/g, " ").trim(); }
+  function seriesKey(k) { return k.space + "|" + (k.project_id === null || k.project_id === undefined ? "" : k.project_id) + "|" + seriesName(k).toLowerCase(); }
+
+  function reminderSeries(list) {
+    var by = {}, order = [];
+    list.forEach(function (k) {
+      var key = seriesKey(k);
+      if (!by[key]) { by[key] = []; order.push(key); }
+      by[key].push(k);
+    });
+    return order.map(function (key) { return { key: key, first: by[key][0], all: by[key] }; });
+  }
+
+  function startKeyEdit(k) {
+    state.kdAsk = null;
+    state.kdForm = null;
+    state.kdEdit = {
+      id: k.id, date: k.on_date, last: k.hard_limit || "", text: String(k.text || ""), note: String(k.note || ""),
+      warn: String(warnDays(k)), about: k.project_id === null || k.project_id === undefined ? "" : String(k.project_id), repeat: k.repeat || "", error: "", saving: false,
+    };
+    render();
+    var first = onPage("#ke-date");
+    if (first) first.focus();
+  }
+
+  function reminderLine(sr) {
+    var k = sr.first;
+    if (state.kdEdit && sameId(state.kdEdit.id, k.id)) return keyForm(state.kdEdit, null, k);
+    var n = daysTo(k.on_date);
+    var line = el("div", "rem-row" + (n < 0 ? " is-late" : n <= 1 ? " is-due" : ""));
+    orgMark(line, k.space);
+    line.setAttribute("data-reminder", k.id);
+    var when = el("div", "rem-when");
+    var d = dayDate(k.on_date);
+    when.appendChild(el("span", "rem-day", n < 0 ? "Overdue" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : d ? d.toLocaleDateString([], { weekday: "short" }) : ""));
+    when.appendChild(el("span", "rem-date", keyDay(k.on_date)));
+    line.appendChild(when);
+    var main = el("div", "rem-main");
+    main.appendChild(el("p", "rem-text", sr.all.length > 1 ? seriesName(k) : String(k.text || "")));
+    var sub = el("p", "rem-sub");
+    var bits = [];
+    if (n < 0) bits.push(keyCount(n));
+    if (k.hard_limit) bits.push("last day " + keyDay(k.hard_limit));
+    if (bits.length) sub.appendChild(el("span", null, bits.join(" · ")));
+    if (k.repeat) sub.appendChild(el("span", "rem-chip", "↻ " + REPEAT_WORDS[k.repeat]));
+    if (sr.all.length > 1) {
+      var isOpen = !!state.remOpen[sr.key];
+      var more = button("↻ " + (sr.all.length - 1) + " more " + (sr.all.length === 2 ? "date" : "dates"), "rem-chip rem-more", function () { state.remOpen[sr.key] = !state.remOpen[sr.key]; render(); });
+      more.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      sub.appendChild(more);
+    }
+    var proj = projectById(k.project_id);
+    if (proj) sub.appendChild(button(projectLabel(proj), "rem-chip rem-proj", function () { goToProject(proj); }));
+    main.appendChild(sub);
+    if (k.note) main.appendChild(el("p", "rem-note", String(k.note)));
+    if (sr.all.length > 1 && state.remOpen[sr.key]) {
+      var days = sr.all.slice(1).map(function (x) { return keyDay(x.on_date) + (dayNumber(x.on_date) - todayNumber() > 300 ? " " + String(x.on_date).slice(0, 4) : ""); });
+      main.appendChild(el("p", "rem-dates", "Then: " + days.join(", ") + "."));
+    }
+    line.appendChild(main);
+    var acts = el("div", "rem-acts");
+    if (ORGS[k.space]) { var tag = el("span", "org-tag", spaceLabel(k.space)); tag.setAttribute("aria-hidden", "true"); acts.appendChild(tag); }
+    if (state.kdAsk !== null && sameId(state.kdAsk, k.id)) {
+      acts.appendChild(el("span", "note-ask", "Remove this reminder?"));
+      acts.appendChild(button("Yes, remove", "btn small danger", function () { removeKey(k); }));
+      acts.appendChild(button("Keep", "btn small", function () { state.kdAsk = null; render(); }));
+    } else {
+      var task = k.task_id ? state.tasks.filter(function (t) { return sameId(t.id, k.task_id); })[0] : null;
+      if (task && task.status === "open") acts.appendChild(button("Open the task", "btn small", function () { goToTask(task); }));
+      else if (!k.task_id) acts.appendChild(button("Add to plan", "btn small", function () { taskFromKey(k); }));
+      var done = button("Done", "btn small", function () { keyDone(k); });
+      done.setAttribute("aria-label", "Done: " + k.text);
+      acts.appendChild(done);
+      var edit = button("Edit", "quiet", function () { startKeyEdit(k); });
+      edit.setAttribute("aria-label", "Edit: " + k.text);
+      acts.appendChild(edit);
+      var rm = button("Remove", "quiet", function () { state.kdAsk = k.id; render(); });
+      rm.setAttribute("aria-label", "Remove: " + k.text);
+      acts.appendChild(rm);
+    }
+    line.appendChild(acts);
+    return line;
+  }
+
+  function reminderForm() {
+    if (!state.remForm) state.remForm = { text: "", date: "", repeat: "", space: state.filter !== "all" ? state.filter : readPref("desk.rem-space", "metaculus"), about: "", error: "", saving: false };
+    var f = state.remForm;
+    if (state.filter !== "all" && f.space !== state.filter && !f.text) { f.space = state.filter; f.about = ""; }
+    var box = el("form", "rem-add");
+    box.noValidate = true;
+    box.autocomplete = "off";
+    var text = document.createElement("input");
+    text.type = "text"; text.id = "rem-text"; text.maxLength = 300; text.value = f.text;
+    text.placeholder = "Remind me to…";
+    text.setAttribute("aria-label", "New reminder");
+    text.addEventListener("input", function () { f.text = text.value; });
+    box.appendChild(text);
+    var date = document.createElement("input");
+    date.type = "date"; date.id = "rem-date"; date.value = f.date;
+    date.setAttribute("aria-label", "Date");
+    date.addEventListener("input", function () { f.date = date.value; });
+    box.appendChild(date);
+    var pick = function (label, value, options, onChange) {
+      var sel = document.createElement("select");
+      sel.setAttribute("aria-label", label);
+      options.forEach(function (x) { var o = el("option", null, x[1]); o.value = x[0]; sel.appendChild(o); });
+      sel.value = value;
+      sel.addEventListener("change", function () { onChange(sel.value); });
+      box.appendChild(sel);
+      return sel;
+    };
+    pick("Repeats", f.repeat, [["", "Does not repeat"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]], function (v) { f.repeat = v; });
+    pick("Organisation", f.space, Object.keys(ORGS).map(function (sp) { return [sp, spaceLabel(sp)]; }), function (v) { f.space = v; f.about = ""; writePref("desk.rem-space", v); render(); });
+    var about = document.createElement("select");
+    about.setAttribute("aria-label", "Project");
+    var none = el("option", null, "No project"); none.value = ""; about.appendChild(none);
+    addProjectOptions(about, f.space);
+    about.value = f.about;
+    about.addEventListener("change", function () { f.about = about.value; });
+    box.appendChild(about);
+    var add = el("button", "primary", f.saving ? "Adding…" : "Add reminder");
+    add.type = "submit";
+    add.disabled = !!f.saving;
+    box.appendChild(add);
+    if (f.error) { var err = el("p", "error rem-error", f.error); err.setAttribute("role", "alert"); box.appendChild(err); }
+    box.addEventListener("submit", function (event) { event.preventDefault(); addReminder(); });
+    return box;
+  }
+
+  async function addReminder() {
+    var f = state.remForm;
+    if (!f || f.saving) return;
+    f.error = !String(f.text || "").trim() ? "Write what to remind you of first." : isNaN(dayNumber(f.date)) ? "Choose the date." : "";
+    if (f.error) { render(); return; }
+    var proj = f.about === "" ? null : projectById(f.about);
+    f.saving = true;
+    render();
+    var row = { space: proj ? proj.space : f.space, project_id: proj ? proj.id : null, on_date: f.date, hard_limit: null, text: String(f.text).trim().slice(0, 300), note: null, warn_days: 7, status: "open", origin: "you", repeat: REPEAT_WORDS[f.repeat] ? f.repeat : null };
+    var res = await sb.from("key_dates").insert(row).select(KD_COLS).single();
+    f.saving = false;
+    if (res.error || !res.data) { f.error = "Not saved: " + (res.error ? res.error.message : "unknown error"); render(); return; }
+    await load();
+    f.text = ""; f.date = ""; f.repeat = ""; f.error = "";
+    render();
+    toast("Reminder added.", null);
+  }
+
+  // The quick-add line is kept between redraws while you are in it, so a live update never takes the cursor away.
+  var remFormNode = null;
+
+  function renderReminders() {
+    var box = $("rem-body");
+    if (!box) return 0;
+    var typing = remFormNode && remFormNode.contains(document.activeElement) && !(state.remForm && state.remForm.saving);
+    if (!typing) remFormNode = reminderForm();
+    box.textContent = "";
+    box.appendChild(remFormNode);
+    var series = reminderSeries(openKeys());
+    var groups = [
+      { name: "Due now", rows: series.filter(function (x) { return daysTo(x.first.on_date) <= 1; }) },
+      { name: "In the next two weeks", rows: series.filter(function (x) { var n = daysTo(x.first.on_date); return n > 1 && n <= 14; }) },
+      { name: "Later", rows: series.filter(function (x) { return daysTo(x.first.on_date) > 14; }) },
+    ];
+    if (!series.length) box.appendChild(el("p", "empty", needles.length ? "No reminder matches." : "You have no reminders here. Add one above."));
+    groups.forEach(function (g) {
+      if (!g.rows.length) return;
+      var sec = el("section", "rem-group");
+      var head = el("div", "rem-head");
+      head.appendChild(el("h3", "rem-name", g.name));
+      var dates = 0;
+      g.rows.forEach(function (x) { dates += x.all.length; });
+      head.appendChild(el("span", "count", g.rows.length + (dates > g.rows.length ? " · " + dates + " dates" : "")));
+      sec.appendChild(head);
+      var list = el("div", "rem-list");
+      g.rows.forEach(function (x) { list.appendChild(reminderLine(x)); });
+      sec.appendChild(list);
+      box.appendChild(sec);
+    });
+    var waiting = proposedKeys();
+    if (waiting.length) {
+      var p = el("p", "fine rem-found", waiting.length + (waiting.length === 1 ? " date found by the Desk waits" : " dates found by the Desk wait") + " for you to confirm. ");
+      p.appendChild(button("See in Projects", "quiet", function () { showView("projects"); }));
+      box.appendChild(p);
+    }
+    return series.length;
+  }
+
+  // The reminders of one day on the Week grid, and those that fall on a day the grid does not show (a weekend): they
+  // go to the last day before them that is shown. Overdue ones sit on today.
+  function weekReminders(days, today) {
+    var out = days.map(function () { return []; });
+    var nums = days.map(function (d0) { return dayNumber(Plan.dayKey(d0)); });
+    state.keyDates.forEach(function (k) {
+      if (k.status !== "open" || !inFilter(k)) return;
+      var num = dayNumber(k.on_date);
+      var at = -1;
+      nums.forEach(function (x, i) { if (x <= num) at = i; });
+      if (at < 0) return;
+      if (nums[at] !== num) {
+        var nextShown = at + 1 < nums.length ? nums[at + 1] : nums[at] + 3;
+        if (num >= nextShown) return; // beyond this page
+        out[at].push({ k: k, moved: true });
+      } else out[at].push({ k: k });
+    });
+    var ti = days.indexOf(today);
+    if (ti >= 0) state.keyDates.forEach(function (k) {
+      if (k.status === "open" && inFilter(k) && dayNumber(k.on_date) < nums[0] && daysTo(k.on_date) < 0) out[ti].push({ k: k, late: true });
+    });
+    return out;
+  }
+
+  function weekReminderChip(x) {
+    var k = x.k;
+    var late = x.late || daysTo(k.on_date) < 0;
+    var d = dayDate(k.on_date);
+    var lead = x.moved && d ? d.toLocaleDateString([], { weekday: "short" }) + ": " : late ? "Late: " : "";
+    var b = button(lead + seriesName(k), "wk-rem" + (late ? " is-late" : ""), function () { showView("reminders"); reveal(onPage('[data-reminder="' + k.id + '"]')); });
+    orgMark(b, k.space);
+    b.title = String(k.text || "") + (k.hard_limit ? " · last day " + keyDay(k.hard_limit) : "");
+    return b;
   }
 
   // ----- On Today -----
@@ -7310,7 +7612,7 @@
     box.hidden = false;
     var blk = coverBlock("cv-coming", "Coming up", rows.length || "", "Projects", "projects");
     blk.head.insertBefore(el("span", "cv-state", "next 7 days"), blk.head.querySelector(".count"));
-    if (!rows.length) blk.body.appendChild(el("p", "empty", "No key dates in the next 7 days."));
+    if (!rows.length) blk.body.appendChild(el("p", "empty", "No reminders in the next 7 days."));
     rows.forEach(function (k) {
       var line = el("div", "soon-line");
       orgMark(line, k.space);
@@ -10227,7 +10529,7 @@
       else if (state.view === "projects") notice("The changes could not be read: " + results[11].error.message);
       // The key dates are extra too.
       if (!results[12].error) state.keyDates = results[12].data || [];
-      else if (state.view === "today" || state.view === "projects") notice("The key dates could not be read: " + results[12].error.message);
+      else if (state.view === "today" || state.view === "projects") notice("The reminders could not be read: " + results[12].error.message);
       // The reactions are extra too: with none readable, only the ones confirmed in this page session show.
       state.reacted = mergeReactions(results[13] || {});
       // The follow-ups after your calls are extra too.
