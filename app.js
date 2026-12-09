@@ -4747,15 +4747,30 @@
   function projectCard(p) {
     var isOpen = sameId(state.openProject, p.id);
     var att = projectAttention(p);
-    var r = makeRow("article", "card plan proj" + (att.level === "quiet" ? " is-quiet" : ""), p.space);
+    var r = makeRow("article", "card plan proj pcard" + (att.level === "quiet" ? " is-quiet" : ""), p.space);
     var node = r.node;
     node.setAttribute("data-project", p.id);
     node.setAttribute("data-kind", isArea(p) ? "area" : "project");
-    var title = button(p.name, "title row-title", function () {});
-    r.main.appendChild(title);
+    // v71, as in the mockup. First line: the name, its kind and a short state. Second: the one thing that matters most
+    // (why it needs you, else where it stands). Third: its topics. On the right: the next date, then the open tasks.
     var topics = topicsOf(p);
+    var line1 = el("div", "pcard-line");
+    var title = button(p.name, "title row-title", function () {});
+    line1.appendChild(title);
+    line1.appendChild(el("span", "rem-chip", isArea(p) ? "Area \u00b7 ongoing" : "Project"));
+    if (isNewProject(p)) line1.appendChild(newMark());
+    var short = att.level === "needs" ? (att.tone === "now" ? "Needs you" : /^Reminder/.test(att.text) ? "Date near" : "Needs a look")
+      : att.level === "quiet" ? att.text : att.changed ? att.text : "";
+    if (short) line1.appendChild(stateText(short, att.level === "needs" ? att.tone : "quiet", "pcard-state" + (att.changed && att.text === "Changed today" ? " changed-line is-today" : "")));
+    r.main.appendChild(line1);
     var standing = standingText(p).split("\n")[0];
-    rowSub(r, [el("span", "rem-chip proj-kind-chip", isArea(p) ? "Area \u00b7 ongoing" : "Project"), isNewProject(p) ? newMark() : null, standing ? el("span", "standing", standing) : null]);
+    var why = att.level === "needs" ? att.text.replace(/^Review:\s*/, "") : "";
+    var matter = why && !/^Reminder|task/.test(att.text) ? why : standing;
+    if (matter) {
+      var ml = el("p", "pcard-matter", matter);
+      if (standing && matter !== standing) ml.title = standing;
+      r.main.appendChild(ml);
+    }
     if (topics.length && !isOpen) {
       var tline = el("div", "proj-topics");
       tline.appendChild(el("span", "proj-topics-name", "Topics"));
@@ -4770,18 +4785,16 @@
       });
       r.main.appendChild(tline);
     }
-    r.state.appendChild(stateText(att.text, att.tone, att.changed && att.text === "Changed today" ? "changed-line is-today" : att.level === "quiet" ? "changed-line" : ""));
     var nextKey = keyDatesOf(p).filter(function (k) { return k.status === "open"; }).sort(byKeyDate)[0];
-    if (nextKey) {
-      var kd = el("span", "kd-next", keyDay(nextKey.on_date) + " \u00b7 " + seriesName(nextKey));
-      kd.title = "Next reminder: " + nextKey.text;
-      r.date.appendChild(kd);
-    }
+    r.date.appendChild(el("span", "pcard-label", "Next date"));
+    var kd = el("span", "pcard-date" + (nextKey ? "" : " is-none"), nextKey ? keyDate(nextKey.on_date) + " \u00b7 " + seriesName(nextKey) : "none");
+    if (nextKey) kd.title = "Next reminder: " + nextKey.text;
+    r.date.appendChild(kd);
     var n = openTasksOf(p).length;
-    var count = el("span", "card-count" + (n ? "" : " is-zero"), String(n));
+    var count = el("span", "card-count pcard-count" + (n ? "" : " is-zero"), String(n));
     count.setAttribute("aria-label", countText(openTasksOf(p)));
-    count.title = countText(openTasksOf(p));
     r.count.appendChild(count);
+    r.count.appendChild(el("span", "pcard-label", n === 1 ? "open task" : "open tasks"));
     rowOpens(r, title, isOpen, function () { toggleProject(p.id); });
     if (isOpen) {
       var inside = el("div", "fold-body project-page");
@@ -4898,13 +4911,13 @@
     // The switch: by organisation (each project a card of its own, quiet ones last, greyed, in a group you can
     // close), or what needs you first across all of them.
     var mode = readPref("desk.proj-view", "org") === "attn" ? "attn" : "org";
-    var sw = el("div", "proj-switch");
+    var sw = $("proj-switch");
+    sw.textContent = "";
     [["org", "By organisation"], ["attn", "What needs you first"]].forEach(function (x) {
       var bt = button(x[1], "seg" + (mode === x[0] ? " on" : ""), function () { writePref("desk.proj-view", x[0]); render(); });
       bt.setAttribute("aria-pressed", mode === x[0] ? "true" : "false");
       sw.appendChild(bt);
     });
-    list.appendChild(sw);
     if (mode === "attn") {
       draw("needs", "Needs you", groups.needs, unsorted && unsorted.needs ? unsorted.node : null);
       draw("active", "Active", groups.active, unsorted && !unsorted.needs ? unsorted.node : null);

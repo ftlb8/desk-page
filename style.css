@@ -1808,3 +1808,41 @@ button.rem-chip:hover { border-color: var(--ink); color: var(--ink); }
 .pp-topic, .pp-topic-body { min-width: 0; }
 .pp-topic-body { overflow-x: clip; }
 @media (max-width: 760px) { .pp-topic-body { padding-left: 8px; margin-left: 0; } }
+
+/* ---------- v71: the project card, as drawn ----------
+   One white panel per project with its organisation's edge. Left: the name with its kind and a short state on one
+   line, the one thing that matters most, then its topics. Right: the next date, the open tasks, the chevron. */
+.proj-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
+.proj-top > h2 { margin: 0 auto 0 0; }
+.proj-top .proj-switch { margin: 0; }
+.proj-org > .rows, .proj-quiet > .rows { background: none; border: 0; border-radius: 0; }
+#list-proj .row.proj.pcard { background: var(--surface); border-left-width: 5px; }
+#list-proj .row.proj.pcard > .row-head { display: flex; align-items: flex-start; gap: 16px; padding: 12px 14px; }
+#list-proj .pcard .row-main { flex: 1 1 auto; min-width: 0; display: block; }
+#list-proj .pcard .row-meta { flex: none; display: flex; align-items: flex-start; gap: 16px; }
+#list-proj .pcard .row-state, #list-proj .pcard .row-acts { display: none; }
+#list-proj .pcard .row-date { width: 230px; display: flex; flex-direction: column; text-align: left; }
+#list-proj .pcard .row-count { width: 76px; display: flex; flex-direction: column; align-items: flex-end; }
+.pcard-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.pcard-line .row-title { font-size: 1rem; font-weight: 600; }
+.pcard.is-quiet .pcard-line .row-title { color: var(--muted); font-weight: 600; }
+.pcard-state { font-size: var(--fs-quiet); }
+.pcard-matter { margin: 2px 0 0; font-size: var(--fs-body); line-height: 1.45; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pcard.is-quiet .pcard-matter { color: var(--muted); }
+.pcard-label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.pcard-date { font-size: var(--fs-quiet); color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pcard-date.is-none { color: var(--muted); }
+.pcard-count { font-size: 1.125rem; font-weight: 600; line-height: 1.2; }
+.pcard-count.is-zero { font-size: 1.125rem; color: var(--muted); font-weight: 400; }
+.pcard .pcard-label { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.75rem; }
+.pcard .row-date .pcard-label { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: 0.6875rem; }
+@media (max-width: 760px) {
+  #list-proj .row.proj.pcard > .row-head { flex-wrap: wrap; }
+  #list-proj .pcard .row-main { flex: 1 1 calc(100% - 40px); }
+  #list-proj .pcard .row-meta { flex: 1 1 100%; order: 3; }
+  #list-proj .pcard .row-date { flex: 1 1 auto; width: auto; }
+}
+#list-proj .pcard .pcard-line .row-title { display: inline; width: auto; padding: 0; text-align: left; }
+#list-proj .pcard .row-date > * { width: 100%; min-width: 0; }
+.pcard-date { overflow-wrap: anywhere; }
+#list-proj .pcard .row-date, #list-proj .pcard .row-count { white-space: normal; }

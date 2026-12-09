@@ -196,6 +196,12 @@ Key dates are called reminders everywhere, and have a view of their own.
   (each reminder once) with everything in a fold, and the update box. Add a task, Add a topic, See tasks and Edit
   are at the top.
 
+## Version 71
+
+- The project card follows the mockup: the name with its kind and a short state on one line, the one thing that
+  matters most (why it needs you, else where it stands), its topics; on the right the next date and the open tasks.
+  Each project is still a panel of its own. The title, the switch and Add a project share one row.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
