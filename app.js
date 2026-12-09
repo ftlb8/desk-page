@@ -442,6 +442,10 @@
     return s ? { href: s, label: "Open in Slack" } : null;
   }
 
+  function onPhone() {
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  }
+
   function slackLink(item) {
     var m = item.messages || {};
     var account = state.accounts[item.space];
@@ -449,6 +453,12 @@
     var base;
     try { base = new URL(account.slack_url); } catch (_) { return null; }
     if (base.protocol !== "https:" || !/\.slack\.com$/.test(base.hostname)) return null;
+    // v75: on a phone the web address opens the browser, so the Slack app's own address is used there.
+    if (onPhone() && /^T[A-Z0-9]+$/.test(account.slack_team_id || "") && /^[A-Z0-9]+$/.test(m.channel_id) && /^[0-9.]+$/.test(String(m.ts))) {
+      var app = "slack://channel?team=" + account.slack_team_id + "&id=" + m.channel_id + "&message=" + m.ts;
+      if (m.thread_ts && m.thread_ts !== m.ts && /^[0-9.]+$/.test(String(m.thread_ts))) app += "&thread_ts=" + m.thread_ts;
+      return app;
+    }
     var link = "https://" + base.hostname + "/archives/" + encodeURIComponent(m.channel_id) + "/p" + String(m.ts).replace(".", "");
     if (m.thread_ts && m.thread_ts !== m.ts) {
       link += "?thread_ts=" + encodeURIComponent(m.thread_ts) + "&cid=" + encodeURIComponent(m.channel_id);
@@ -551,7 +561,8 @@
   function linkTo(href, label, className) {
     var a = el("a", className, label);
     a.href = href;
-    a.target = "_blank";
+    // An app address (slack://) is handed to the app from this tab; a new tab would stay open and empty.
+    if (!/^slack:\/\//.test(href)) a.target = "_blank";
     a.rel = "noopener noreferrer";
     return a;
   }
@@ -10658,7 +10669,7 @@
           .order("created_at", { ascending: false })
           .limit(500),
         sb.from("channels").select("space, slack_channel_id, name, kind").limit(5000),
-        sb.from("accounts").select("space, slack_url, slack_user_id, email"),
+        sb.from("accounts").select("space, slack_url, slack_user_id, slack_team_id, email"),
         sb.from("tasks")
           .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, asked_by, projects(name)")
           .or('status.eq.open,and(status.eq.done,done_at.gte."' + since + '")')
