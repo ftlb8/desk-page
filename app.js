@@ -442,8 +442,8 @@
     return s ? { href: s, label: "Open in Slack" } : null;
   }
 
-  function onPhone() {
-    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+  function onAndroid() {
+    return /Android/i.test(navigator.userAgent || "");
   }
 
   function slackLink(item) {
@@ -453,15 +453,15 @@
     var base;
     try { base = new URL(account.slack_url); } catch (_) { return null; }
     if (base.protocol !== "https:" || !/\.slack\.com$/.test(base.hostname)) return null;
-    // v75: on a phone the web address opens the browser, so the Slack app's own address is used there.
-    if (onPhone() && /^T[A-Z0-9]+$/.test(account.slack_team_id || "") && /^[A-Z0-9]+$/.test(m.channel_id) && /^[0-9.]+$/.test(String(m.ts))) {
-      var app = "slack://channel?team=" + account.slack_team_id + "&id=" + m.channel_id + "&message=" + m.ts;
-      if (m.thread_ts && m.thread_ts !== m.ts && /^[0-9.]+$/.test(String(m.thread_ts))) app += "&thread_ts=" + m.thread_ts;
-      return app;
-    }
     var link = "https://" + base.hostname + "/archives/" + encodeURIComponent(m.channel_id) + "/p" + String(m.ts).replace(".", "");
     if (m.thread_ts && m.thread_ts !== m.ts) {
       link += "?thread_ts=" + encodeURIComponent(m.thread_ts) + "&cid=" + encodeURIComponent(m.channel_id);
+    }
+    // v76: on an Android phone the web address opened the browser, and Slack's own slack:// address
+    // can only open a channel. So the same message address is handed straight to the Slack app, which
+    // opens the message or its thread; without the app, the browser opens it as before.
+    if (onAndroid()) {
+      return "intent://" + link.slice("https://".length) + "#Intent;scheme=https;package=com.Slack;S.browser_fallback_url=" + encodeURIComponent(link) + ";end";
     }
     return link;
   }
@@ -561,8 +561,8 @@
   function linkTo(href, label, className) {
     var a = el("a", className, label);
     a.href = href;
-    // An app address (slack://) is handed to the app from this tab; a new tab would stay open and empty.
-    if (!/^slack:\/\//.test(href)) a.target = "_blank";
+    // An address handed to an app (intent:) goes from this tab; a new tab would stay open and empty.
+    if (!/^intent:\/\//.test(href)) a.target = "_blank";
     a.rel = "noopener noreferrer";
     return a;
   }
