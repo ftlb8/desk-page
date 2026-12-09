@@ -4430,7 +4430,32 @@
       if (withAdd) head.appendChild(button("Add a task", "quiet", function () { addTaskHere(topic); }));
       inside.appendChild(head);
     }
-    rows.forEach(function (t) { inside.appendChild(taskRow(t, "projects")); });
+    rows.forEach(function (t) { inside.appendChild(projTaskLine(t)); });
+  }
+
+  // v72: a task on a project page is one plain line: tick it off, or open the full task. It never opens in place.
+  function projTaskLine(t) {
+    var line = el("div", "ptask");
+    line.setAttribute("data-task", t.id);
+    var tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.className = "round ptask-check";
+    tick.setAttribute("aria-label", "Mark task done: " + t.title);
+    tick.addEventListener("change", function () { if (tick.checked) finishTask(t, line); });
+    line.appendChild(tick);
+    var title = button(t.title, "ptask-title", function () { openTask(t); });
+    title.title = t.title;
+    line.appendChild(title);
+    if (t.urgent) line.appendChild(pill("Urgent", "now", "ptask-pill"));
+    var bits = [];
+    var when = planWhenText(t);
+    if (when) bits.push(when);
+    if (t.due_on) bits.push(duePill(t.due_on).text);
+    if (bits.length) line.appendChild(el("span", "ptask-when" + (t.due_on && daysFrom(t.due_on) < 0 ? " att-now" : ""), bits.join(" \u00b7 ")));
+    var open = button("Open task", "btn small ptask-open", function () { openTask(t); });
+    open.setAttribute("aria-label", "Open task: " + t.title);
+    line.appendChild(open);
+    return line;
   }
 
   // A labelled box on an opened project page. The label also keeps its old class (owed-head), so it reads as before.
@@ -4488,14 +4513,20 @@
     }
     var tellBox = sect(null, "sect-tell"); // the update box is the one place on the page where you tell the Desk something: tinted
     updateBox(tellBox, p);
-    side.appendChild(projectDates(p));
+    if (!nested || keyDatesOf(p).length) side.appendChild(projectDates(p)); // a topic without reminders has no dates box
     side.appendChild(tellBox);
 
     // Tasks
-    var tasksSect = projSect("Tasks");
+    var tasksSect = el("details", "sect pp-tasks");
+    var tKey = p.id + ":tasks";
+    tasksSect.open = state.projFold[tKey] !== false; // open until you close it
+    tasksSect.addEventListener("toggle", function () { state.projFold[tKey] = tasksSect.open; });
+    var tSum = el("summary", "sect-label pp-tasks-head", "Tasks");
+    tasksSect.appendChild(tSum);
     main.appendChild(tasksSect);
     var tasksBox = el("div", "rows with-check proj-tasks");
     var ownOnly = topics.length ? ownTasksOf(p) : open;
+    tSum.appendChild(el("span", "pp-tasks-count", String(ownOnly.length)));
     if (!ownOnly.length) tasksBox.appendChild(el("p", "empty", open.length ? "No open tasks of its own. Its topics have " + open.length + "." : "You have no open tasks here."));
     var order = function (rows) { return urgentFirst(rows.slice().sort(taskOrder)); };
     if (!topics.length) {
@@ -4767,7 +4798,9 @@
     var why = att.level === "needs" ? att.text.replace(/^Review:\s*/, "") : "";
     var matter = why && !/^Reminder|task/.test(att.text) ? why : standing;
     if (matter) {
-      var ml = el("p", "pcard-matter", matter);
+      var firstSentence = sentencesOf(matter)[0] || matter;
+      var ml = el("p", "pcard-matter", firstSentence);
+      ml.title = matter;
       if (standing && matter !== standing) ml.title = standing;
       r.main.appendChild(ml);
     }

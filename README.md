@@ -202,6 +202,14 @@ Key dates are called reminders everywhere, and have a view of their own.
   matters most (why it needs you, else where it stands), its topics; on the right the next date and the open tasks.
   Each project is still a panel of its own. The title, the switch and Add a project share one row.
 
+## Version 72
+
+- Projects: the top row sits where the heading of every other page sits and its controls share one height; a card
+  is a grid with fixed columns, so the next date, the count and the arrow line up; its sentence (the first one only)
+  and its next date are one line each.
+- Project page: a task is one plain line (tick, title, planned time and due date, Open task) and never opens in
+  place; the Tasks box folds. Folds use the one chevron. A topic without reminders has no dates box.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
