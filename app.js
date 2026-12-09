@@ -7341,6 +7341,14 @@
       parent.appendChild(wrap);
       return control;
     };
+    box.appendChild(el("p", "kd-form-title", adding ? "New reminder" : "Edit reminder"));
+    var text = document.createElement("input");
+    text.type = "text";
+    text.maxLength = 300;
+    text.value = form.text;
+    text.addEventListener("input", function () { form.text = text.value; });
+    field(box, pre + "text", "Reminder", text);
+
     var dates = el("div", "td-row");
     var date = document.createElement("input");
     date.type = "date";
@@ -7351,15 +7359,17 @@
     last.type = "date";
     last.value = form.last;
     last.addEventListener("input", function () { form.last = last.value; });
-    field(dates, pre + "last", "Last day (if there is one)", last);
+    field(dates, pre + "last", "Last day (optional)", last);
+    var rpt = document.createElement("select");
+    [["", "Does not repeat"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]].forEach(function (x) {
+      var o = el("option", null, x[1]);
+      o.value = x[0];
+      rpt.appendChild(o);
+    });
+    rpt.value = form.repeat || "";
+    rpt.addEventListener("change", function () { form.repeat = rpt.value; });
+    field(dates, pre + "repeat", "Repeats", rpt);
     box.appendChild(dates);
-
-    var text = document.createElement("input");
-    text.type = "text";
-    text.maxLength = 300;
-    text.value = form.text;
-    text.addEventListener("input", function () { form.text = text.value; });
-    field(box, pre + "text", "What has to happen", text);
 
     var note = document.createElement("textarea");
     note.rows = 2;
@@ -7377,7 +7387,7 @@
     warn.inputMode = "numeric";
     warn.value = form.warn;
     warn.addEventListener("input", function () { form.warn = warn.value; });
-    field(more, pre + "warn", "Warn me this many days before", warn);
+    field(more, pre + "warn", "Warn me (days before)", warn);
     var topics = page ? topicsOf(page) : [];
     if (page ? topics.length : k) {
       var about = document.createElement("select");
@@ -7395,17 +7405,9 @@
       }
       about.value = String(form.about);
       about.addEventListener("change", function () { form.about = about.value; });
-      field(more, pre + "about", "About", about);
+      field(more, pre + "about", "Project", about);
     }
-    var rpt = document.createElement("select");
-    [["", "Does not repeat"], ["weekly", "Every week"], ["monthly", "Every month"], ["yearly", "Every year"]].forEach(function (x) {
-      var o = el("option", null, x[1]);
-      o.value = x[0];
-      rpt.appendChild(o);
-    });
-    rpt.value = form.repeat || "";
-    rpt.addEventListener("change", function () { form.repeat = rpt.value; });
-    field(more, pre + "repeat", "Repeats", rpt);
+    more.classList.add("kd-more-row");
     box.appendChild(more);
 
     if (form.error) {
@@ -7413,12 +7415,12 @@
       err.setAttribute("role", "alert");
       box.appendChild(err);
     }
-    var actions = el("div", "actions");
-    var save = el("button", "primary small", form.saving ? "Saving…" : "Save");
+    var actions = el("div", "actions kd-form-acts");
+    var save = el("button", "primary", form.saving ? "Saving…" : "Save");
     save.type = "submit";
     save.disabled = !!form.saving;
     actions.appendChild(save);
-    actions.appendChild(button("Cancel", "btn subtle small", function () {
+    actions.appendChild(button("Cancel", "btn", function () {
       if (adding) state.kdForm = null; else state.kdEdit = null;
       render();
     }));

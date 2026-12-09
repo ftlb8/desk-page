@@ -214,6 +214,12 @@ Key dates are called reminders everywhere, and have a view of their own.
 
 - The add line of Reminders looks like the "Add a task" line: no panel, the same fields, a plain Add button.
 
+## Version 74
+
+- The reminder form (adding on a project page, editing anywhere) is a tinted panel with a title, white fields with
+  a clear outline and the buttons on their own line: the reminder, then date, last day and repeat, the note, then
+  the warning and the project.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

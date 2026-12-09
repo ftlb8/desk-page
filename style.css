@@ -1915,3 +1915,28 @@ button.rem-chip:hover { border-color: var(--ink); color: var(--ink); }
 .task-form.rem-add input[type="date"] { flex: 0 0 160px; }
 .task-form.rem-add select { flex: 0 1 auto; max-width: 240px; }
 .task-form.rem-add .btn { flex: none; }
+
+/* ---------- v74: the reminder form ----------
+   A tinted panel with a title, white fields with a clear outline, labels in ink, and the buttons on a line of their
+   own. The reminder first, then when (date, last day, repeat), the note, then the warning and the project. */
+form.kd-form, .rem-list > form.kd-form, #list-proj .proj .sect form.kd-form {
+  display: grid; gap: 14px; margin: 0; padding: 16px 18px 18px; background: var(--open-body, var(--surface-quiet));
+  border: 1px solid var(--open-line); border-radius: 8px;
+}
+.rem-list > form.kd-form { border-width: 1px 0; border-radius: 0; }
+.rem-list > form.kd-form:first-child { border-top: 0; }
+.rem-list > form.kd-form:last-child { border-bottom: 0; }
+.kd-form > * { margin: 0 !important; min-width: 0; }
+.kd-form-title { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.kd-form label { display: block; margin: 0 0 4px; font-size: var(--fs-quiet); font-weight: 600; color: var(--ink); }
+.kd-form .td-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.kd-form .td-row.kd-more-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.kd-form .td-row > div { min-width: 0; }
+.kd-form input[type="text"], .kd-form input[type="date"], .kd-form input[type="number"], .kd-form select, .kd-form textarea {
+  background: var(--surface); border: 1px solid var(--open-line); border-radius: var(--radius-ctl); min-height: 40px; padding: 6px 10px; color: var(--ink);
+}
+.kd-form textarea { min-height: 64px; resize: vertical; }
+.kd-form input:focus, .kd-form select:focus, .kd-form textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.kd-form-acts { display: flex; gap: 8px; align-items: center; padding-top: 14px; border-top: 1px solid var(--open-line); }
+.kd-form-acts .primary, .kd-form-acts .btn { min-height: 36px; }
+@media (max-width: 640px) { .kd-form .td-row, .kd-form .td-row.kd-more-row { grid-template-columns: minmax(0, 1fr); } }
