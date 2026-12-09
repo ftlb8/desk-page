@@ -7611,12 +7611,12 @@
     if (!state.remForm) state.remForm = { text: "", date: "", repeat: "", space: state.filter !== "all" ? state.filter : readPref("desk.rem-space", "metaculus"), about: "", error: "", saving: false };
     var f = state.remForm;
     if (state.filter !== "all" && f.space !== state.filter && !f.text) { f.space = state.filter; f.about = ""; }
-    var box = el("form", "rem-add");
+    var box = el("form", "task-form rem-add");
     box.noValidate = true;
     box.autocomplete = "off";
     var text = document.createElement("input");
     text.type = "text"; text.id = "rem-text"; text.maxLength = 300; text.value = f.text;
-    text.placeholder = "Remind me to…";
+    text.placeholder = "Add a reminder, e.g. “renew the car insurance”";
     text.setAttribute("aria-label", "New reminder");
     text.addEventListener("input", function () { f.text = text.value; });
     box.appendChild(text);
@@ -7643,7 +7643,7 @@
     about.value = f.about;
     about.addEventListener("change", function () { f.about = about.value; });
     box.appendChild(about);
-    var add = el("button", "primary", f.saving ? "Adding…" : "Add reminder");
+    var add = el("button", "btn", f.saving ? "Adding…" : "Add");
     add.type = "submit";
     add.disabled = !!f.saving;
     box.appendChild(add);

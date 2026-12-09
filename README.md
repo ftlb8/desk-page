@@ -210,6 +210,10 @@ Key dates are called reminders everywhere, and have a view of their own.
 - Project page: a task is one plain line (tick, title, planned time and due date, Open task) and never opens in
   place; the Tasks box folds. Folds use the one chevron. A topic without reminders has no dates box.
 
+## Version 73
+
+- The add line of Reminders looks like the "Add a task" line: no panel, the same fields, a plain Add button.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

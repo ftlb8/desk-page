@@ -1907,3 +1907,11 @@ button.rem-chip:hover { border-color: var(--ink); color: var(--ink); }
 .pp-tasks-count { margin-left: 2px; color: var(--muted); }
 /* The card's title and arrow sit where they do on every other row (the Unsorted row below, say). */
 #list-proj .row.proj.pcard > .row-head, #list-proj .row.proj.pcard.is-open > .row-head { padding: 12px 24px 12px 7px; }
+
+/* ---------- v73: the add line of Reminders, as on Tasks ----------
+   No panel: one line of fields in the look of the "Add a task" line, with a plain Add button. */
+.task-form.rem-add { margin: 0 0 20px; padding: 0; background: none; border: 0; border-radius: 0; align-items: stretch; }
+.task-form.rem-add input[type="text"] { flex: 1 1 320px; min-width: 0; }
+.task-form.rem-add input[type="date"] { flex: 0 0 160px; }
+.task-form.rem-add select { flex: 0 1 auto; max-width: 240px; }
+.task-form.rem-add .btn { flex: none; }
