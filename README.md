@@ -186,6 +186,16 @@ Key dates are called reminders everywhere, and have a view of their own.
 - Week: the reminders of each day sit in a row under the grid (and under each day's list on a phone). One that falls
   on a day the grid does not show goes to the last shown day before it; overdue ones sit on today.
 
+## Version 70
+
+- Projects list: a switch between "By organisation" (each project a card of its own under its organisation; quiet
+  ones last, greyed, in a group that is open until you close it) and "What needs you first". A card names its kind,
+  one line of where it stands, its topics as buttons and its next date. The reminders strip is gone from this page.
+- Project page: two columns. Left: where it stands, open now, its own tasks, its topics (one line each; opening one
+  shows the topic's own page in place), then The plan, Review, Notes and History folded. Right: the next three dates
+  (each reminder once) with everything in a fold, and the update box. Add a task, Add a topic, See tasks and Edit
+  are at the top.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

@@ -1756,3 +1756,55 @@ button.rem-chip:hover { border-color: var(--ink); color: var(--ink); }
 .wk-foot-list { border: 0; border-top: 1px solid var(--line); padding: 8px 12px; }
 .wk-foot-name { font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .wk-foot-corner { font-size: 0.625rem; padding: 9px 2px 0 4px; overflow: visible; white-space: nowrap; }
+
+/* ---------- v70: Projects ----------
+   The list: each project a card of its own, grouped by organisation or by what needs you; quiet ones greyed, in a
+   group you can close. A card names its kind, one line of where it stands, its topics and its next date.
+   The page: two columns. Left the standing, what is open, its tasks and its topics; right the next dates and the
+   update box. The plan, the review, notes and the history are folded. */
+.proj-switch { display: inline-flex; margin: 0 0 14px; border: 1px solid var(--line); border-radius: var(--radius-ctl); overflow: hidden; }
+.proj-switch .seg { border: 0; border-left: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 6px 12px; font-size: var(--fs-quiet); min-height: 34px; }
+.proj-switch .seg:first-child { border-left: 0; }
+.proj-switch .seg.on { background: var(--ink); color: var(--bg); }
+.proj-org { margin: 0 0 22px; }
+.proj-org-head { display: flex; gap: 8px; align-items: center; margin: 0 2px 8px; }
+.proj-org > .rows, .proj-quiet > .rows { display: grid; row-gap: 10px; }
+.proj-quiet { margin-top: 10px; }
+.proj-quiet > summary { cursor: pointer; margin: 0 2px 8px; }
+.proj-kind-chip { margin-right: 4px; }
+.proj-topics { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.proj-topics-name { font-size: 0.75rem; color: var(--muted); }
+.proj-topic-chip { color: var(--ink); }
+#list-proj .row.proj .kd-next { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.pp-top { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.pp-main, .pp-side { display: grid; gap: 12px; min-width: 0; }
+.pp-main > *, .pp-side > * { margin: 0 !important; min-width: 0; }
+@media (min-width: 1000px) { .pp-cols:not(.pp-nested) { grid-template-columns: minmax(0, 1fr) clamp(300px, 31%, 440px); gap: 20px; } }
+.pp-fold { background: var(--section-bg); border: 1px solid var(--open-line); border-radius: 8px; }
+.pp-fold > summary { cursor: pointer; padding: 10px 14px; font-size: var(--fs-quiet); font-weight: 600; }
+.pp-fold > .sect { border: 0 !important; background: none !important; padding-top: 0 !important; }
+.pp-fold > .sect > .sect-label:first-child, .pp-fold > .sect > .owed-head:first-child { display: none; }
+.pp-dates .pp-fold { margin-top: 10px; background: none; border: 0; border-top: 1px solid var(--org-edge, var(--open-line)); border-radius: 0; }
+.pp-dates .pp-fold > summary { padding: 10px 0 0; font-weight: 400; color: var(--accent); }
+.pp-dates-all { padding-top: 8px; }
+.pp-dates-all > .owed-head:first-child { display: none; }
+#list-proj .row.proj .sect.pp-dates { background: var(--org-tint, var(--section-bg)); border-color: var(--org-edge, var(--open-line)); }
+.pp-date { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--org-edge, var(--open-line)); }
+.pp-date:first-of-type { border-top: 0; padding-top: 0; }
+.pp-date-day { flex: none; width: 70px; font-size: var(--fs-quiet); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pp-date.is-due .pp-date-day { color: var(--warning); }
+.pp-date.is-late .pp-date-day { color: var(--danger); }
+.pp-date-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pp-date-text { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.pp-date-sub { font-size: var(--fs-quiet); color: var(--muted); }
+.pp-topic { border-top: 1px solid var(--open-line); }
+.pp-topic:first-of-type { border-top: 0; }
+.pp-topic-head { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+.pp-topic-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pp-topic-line { font-size: var(--fs-quiet); color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pp-topic-count { flex: none; font-size: var(--fs-quiet); color: var(--muted); text-align: right; }
+.pp-topic-body { padding: 4px 0 14px 14px; border-left: 2px solid var(--org-edge, var(--open-line)); margin: 0 0 8px 4px; }
+.pp-topic, .pp-topic-body { min-width: 0; }
+.pp-topic-body { overflow-x: clip; }
+@media (max-width: 760px) { .pp-topic-body { padding-left: 8px; margin-left: 0; } }

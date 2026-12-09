@@ -83,6 +83,8 @@
     keyDates: [],     // proposed and open reminders, and the ones done in the last 30 days
     remForm: null,    // the quick-add line of the Reminders view: { text, date, repeat, space, about, error, saving }
     remOpen: {},      // series key -> true while the other dates of a repeating reminder are listed
+    openTopic: {},    // topic id -> true while its page is open inside its parent's page
+    projFold: {},     // "project id:part" -> true while that folded part of a project page is open
     kdForm: null,     // { pageId, date, last, text, note, warn, about, error, saving } while a reminder is being added
     kdEdit: null,     // { id, date, last, text, note, warn, about, error, saving } while a reminder is being edited
     kdAsk: null,      // id of the reminder you are being asked about removing
@@ -4445,14 +4447,25 @@
     return box;
   }
 
-  function projectPage(p, inside) {
-    var topics = topicsOf(p);
+  // v70: the page of a project in two columns. Left: where it stands, what is open, its own tasks, its topics (each
+  // opens its own smaller page), then the plan, the review, notes and the history, folded. Right: the next dates and
+  // the update box. `nested` is true for a topic's page inside its parent: one column, no topics of its own.
+  function projectPage(p, inside, nested) {
+    var topics = nested ? [] : topicsOf(p);
+    var main = el("div", "pp-main");
+    var side = el("div", "pp-side");
+    var top = el("div", "actions pp-top");
+    top.appendChild(button("Add a task", "btn small", function () { addTaskHere(p); }));
+    if (!nested) top.appendChild(button("Add a topic", "btn small", function () { openPlanDialog(null, p); }));
+    top.appendChild(button("See tasks", "btn small", function () { state.project = p.id; showView("tasks"); }));
+    top.appendChild(button("Edit", "btn small subtle", function () { openPlanDialog(p, null); }));
+    inside.appendChild(top);
     var open = openTasksOf(p);
     var review = p.review && typeof p.review === "object" ? p.review : {};
 
     // Where it stands
     var stands = projSect("Where it stands");
-    inside.appendChild(stands);
+    main.appendChild(stands);
     var standing = standingText(p);
     var working = !!(state.refresh[p.id] && state.refresh[p.id].busy);
     var standNode = standing ? el("p", "gist pre", standing) : el("p", "empty", "Nothing is written down yet.");
@@ -4463,7 +4476,7 @@
 
     // Open now
     var nowBox = projSect("Open now");
-    inside.appendChild(nowBox);
+    main.appendChild(nowBox);
     var now = (Array.isArray(p.open_now) ? p.open_now : []).filter(function (x) { return typeof x === "string" && x.trim(); });
     if (now.length) {
       var ul = el("ul", "plan-steps open-now");
@@ -4475,54 +4488,62 @@
     }
     var tellBox = sect(null, "sect-tell"); // the update box is the one place on the page where you tell the Desk something: tinted
     updateBox(tellBox, p);
-    inside.appendChild(tellBox);
-
-    var keysBox = sect(null);
-    keyDatesSection(keysBox, p);
-    inside.appendChild(labelled(keysBox));
+    side.appendChild(projectDates(p));
+    side.appendChild(tellBox);
 
     // Tasks
     var tasksSect = projSect("Tasks");
-    inside.appendChild(tasksSect);
+    main.appendChild(tasksSect);
     var tasksBox = el("div", "rows with-check proj-tasks");
-    if (!open.length) tasksBox.appendChild(el("p", "empty", "You have no open tasks here."));
+    var ownOnly = topics.length ? ownTasksOf(p) : open;
+    if (!ownOnly.length) tasksBox.appendChild(el("p", "empty", open.length ? "No open tasks of its own. Its topics have " + open.length + "." : "You have no open tasks here."));
     var order = function (rows) { return urgentFirst(rows.slice().sort(taskOrder)); };
     if (!topics.length) {
       taskGroup(tasksBox, order(open), "", false);
     } else {
-      var own = ownTasksOf(p);
-      if (own.length) taskGroup(tasksBox, order(own), "Not in a topic", false);
-      topics.forEach(function (t) {
-        var rows = order(openTasksOf(t));
-        taskGroup(tasksBox, rows, t.name + (rows.length ? "" : " · no open tasks"), true, t);
-      });
+      // The tasks of a topic are on the topic's own page, below.
+      taskGroup(tasksBox, order(ownTasksOf(p)), "", false);
     }
     tasksSect.appendChild(tasksBox);
-    var addRow = el("p", "plan-links");
-    addRow.appendChild(button("Add a task here", "btn small", function () { addTaskHere(p); }));
-    tasksSect.appendChild(addRow);
 
-    // Topics
-    var topicsBox = projSect("Topics");
-    inside.appendChild(topicsBox);
-    if (!topics.length) topicsBox.appendChild(el("p", "empty", "No topics yet."));
-    topics.forEach(function (t) {
-      var row = el("div", "topic-row");
-      row.setAttribute("data-topic", t.id);
-      var main = el("div", "topic-main");
-      var line = el("p", "topic-name");
-      line.appendChild(el("strong", null, t.name));
-      line.appendChild(el("span", "fine", " · " + countText(openTasksOf(t))));
-      main.appendChild(line);
-      main.appendChild(el("p", "topic-standing", standingText(t) || "No standing written yet."));
-      row.appendChild(main);
-      row.appendChild(button("Edit", "btn small subtle", function () { openPlanDialog(t, null); }));
-      topicsBox.appendChild(row);
-    });
+    // Topics: one line each; opening one shows its own page here.
+    if (topics.length) {
+      var topicsBox = projSect("Topics");
+      main.appendChild(topicsBox);
+      topics.forEach(function (t) {
+        var isOpen = !!state.openTopic[t.id];
+        var fold = el("details", "pp-topic");
+        fold.setAttribute("data-topic", t.id);
+        fold.open = isOpen;
+        var sum = el("summary", "pp-topic-head");
+        var tm = el("span", "pp-topic-main");
+        tm.appendChild(el("strong", "pp-topic-name", t.name));
+        var first = standingText(t).split("\n")[0];
+        tm.appendChild(el("span", "pp-topic-line", first || "No standing written yet."));
+        sum.appendChild(tm);
+        var nk = keyDatesOf(t).filter(function (k) { return k.status === "open"; }).sort(byKeyDate)[0];
+        sum.appendChild(el("span", "pp-topic-count", countText(openTasksOf(t)) + (nk ? " \u00b7 next " + keyDay(nk.on_date) : "")));
+        fold.appendChild(sum);
+        fold.addEventListener("toggle", function () {
+          if (fold.open === !!state.openTopic[t.id]) return;
+          if (fold.open) { state.openTopic[t.id] = true; ensureLog(t); } else delete state.openTopic[t.id];
+          render();
+        });
+        if (isOpen) {
+          ensureLog(t);
+          var inner = el("div", "pp-topic-body project-page");
+          projectPage(t, inner, true);
+          fold.appendChild(inner);
+        }
+        topicsBox.appendChild(fold);
+      });
+    }
 
     // The plan
     var planBox = projSect("The plan");
-    inside.appendChild(planBox);
+    var planFold = projFold(p, "plan", "The plan");
+    planFold.appendChild(planBox);
+    main.appendChild(planFold);
     var fields = el("div", "proj-fields");
     if (p.stage) fields.appendChild(el("p", "reason", "Stage: " + stageLabel(p)));
     if (p.what && p.standing) fields.appendChild(el("p", "gist", p.what));
@@ -4549,7 +4570,7 @@
     });
     if (decisions.length) {
       var decBox = projSect("Decisions");
-      inside.appendChild(decBox);
+      main.appendChild(decBox);
       decisions.forEach(function (d) {
         var row = el("div", "plan-task");
         row.appendChild(button(d.title, "ref", function () { goToItem(d); }));
@@ -4560,7 +4581,9 @@
     // The review: projects only, not areas and not topics
     if (isTopLevel(p) && !isArea(p)) {
       var rv = projSect("Review");
-      inside.appendChild(rv);
+      var rvFold = projFold(p, "review", "Review");
+      rvFold.appendChild(rv);
+      main.appendChild(rvFold);
       if (p.reviewed_at) rv.appendChild(el("p", "fine", "Reviewed " + shortDate(new Date(p.reviewed_at)) + (reviewOvertaken(p) ? ". You have added an update since, so this review may be out of date." : "")));
       var steps = Array.isArray(review.next_steps) ? review.next_steps.filter(Boolean) : [];
       var suggested = openSuggestions(p, review, open);
@@ -4609,7 +4632,9 @@
     var projectNotes = state.notes.filter(function (n) { return sameId(n.project_id, p.id); }).sort(notesNewest);
     if (projectNotes.length) {
       var notesBox = projSect("Notes");
-      inside.appendChild(notesBox);
+      var notesFold = projFold(p, "notes", "Notes \u00b7 " + projectNotes.length);
+      notesFold.appendChild(notesBox);
+      main.appendChild(notesFold);
       projectNotes.slice(0, 3).forEach(function (n) {
         var line = el("div", "plan-note");
         line.appendChild(el("span", "meta", noteDate(n.created_at)));
@@ -4623,18 +4648,60 @@
 
     var logBox = sect(null);
     changeLog(logBox, p);
-    inside.appendChild(labelled(logBox));
+    var logFold = projFold(p, "log", "History");
+    logFold.appendChild(labelled(logBox));
+    main.appendChild(logFold);
 
-    var doBox = sect("What you can do", "sect-do");
-    var actions = el("div", "actions");
-    actions.appendChild(button("Edit", "btn", function () { openPlanDialog(p, null); }));
-    actions.appendChild(button("Add a topic", "btn", function () { openPlanDialog(null, p); }));
-    actions.appendChild(button("See tasks", "btn", function () {
-      state.project = p.id;
-      showView("tasks");
-    }));
-    doBox.appendChild(actions);
-    inside.appendChild(doBox);
+    var cols = el("div", "pp-cols" + (nested ? " pp-nested" : ""));
+    cols.appendChild(main);
+    cols.appendChild(side);
+    inside.appendChild(cols);
+  }
+
+  // A part of a project page that stays folded until you open it; your choice is kept while the page is open.
+  function projFold(p, id, title) {
+    var key = p.id + ":" + id;
+    var d = el("details", "pp-fold");
+    d.open = !!state.projFold[key];
+    d.addEventListener("toggle", function () { state.projFold[key] = d.open; });
+    d.appendChild(el("summary", null, title));
+    return d;
+  }
+
+  // The dates of a project (and its topics) in the side column: the next three, each reminder once, then everything
+  // (with Add, Edit and the ones the Desk found) in a fold.
+  function projectDates(p) {
+    var box = sect("Next dates", "pp-dates");
+    var mine = keyDatesOf(p);
+    var series = reminderSeries(mine.filter(function (k) { return k.status === "open"; }).sort(byKeyDate));
+    var soonest = series.slice().sort(function (x, y) { return byKeyDate(x.first, y.first); }).slice(0, 3);
+    if (!soonest.length) box.appendChild(el("p", "empty", "No reminders here."));
+    soonest.forEach(function (sr) {
+      var k = sr.first;
+      var n = daysTo(k.on_date);
+      var row = el("div", "pp-date" + (n < 0 ? " is-late" : n <= 1 ? " is-due" : ""));
+      row.appendChild(el("span", "pp-date-day", n < 0 ? "Overdue" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : keyDay(k.on_date)));
+      var m = el("span", "pp-date-main");
+      m.appendChild(el("span", "pp-date-text", sr.all.length > 1 ? seriesName(k) : String(k.text || "")));
+      var bits = [];
+      if (sr.all.length > 1) bits.push("\u21bb " + (sr.all.length - 1) + " more");
+      if (k.repeat) bits.push("\u21bb " + REPEAT_WORDS[k.repeat]);
+      if (k.hard_limit) bits.push("last day " + keyDay(k.hard_limit));
+      if (bits.length) m.appendChild(el("span", "pp-date-sub", bits.join(" \u00b7 ")));
+      row.appendChild(m);
+      var done = button("Done", "btn small", function () { keyDone(k); });
+      done.setAttribute("aria-label", "Done: " + k.text);
+      row.appendChild(done);
+      box.appendChild(row);
+    });
+    var found = mine.filter(function (k) { return k.status === "proposed"; }).length;
+    var all = projFold(p, "dates", "All reminders here \u00b7 " + mine.filter(function (k) { return k.status === "open"; }).length + (found ? " \u00b7 " + found + " to confirm" : ""));
+    if (found || (state.kdForm && sameId(state.kdForm.pageId, p.id)) || (state.kdEdit && mine.some(function (k) { return sameId(k.id, state.kdEdit.id); }))) all.open = true;
+    var inner = el("div", "pp-dates-all");
+    keyDatesSection(inner, p);
+    all.appendChild(inner);
+    box.appendChild(all);
+    return box;
   }
 
   // Opens or closes a project row; one project page is open at a time.
@@ -4688,11 +4755,25 @@
     r.main.appendChild(title);
     var topics = topicsOf(p);
     var standing = standingText(p).split("\n")[0];
-    rowSub(r, [isNewProject(p) ? newMark() : null, topics.length ? (topics.length === 1 ? "1 topic" : topics.length + " topics") : null, standing ? el("span", "standing", standing) : null]);
+    rowSub(r, [el("span", "rem-chip proj-kind-chip", isArea(p) ? "Area \u00b7 ongoing" : "Project"), isNewProject(p) ? newMark() : null, standing ? el("span", "standing", standing) : null]);
+    if (topics.length && !isOpen) {
+      var tline = el("div", "proj-topics");
+      tline.appendChild(el("span", "proj-topics-name", "Topics"));
+      topics.forEach(function (t) {
+        tline.appendChild(button(t.name, "rem-chip proj-topic-chip", function () {
+          state.openProject = p.id;
+          state.openTopic[t.id] = true;
+          ensureLog(t);
+          render();
+          reveal(onPage('[data-topic="' + t.id + '"]'));
+        }));
+      });
+      r.main.appendChild(tline);
+    }
     r.state.appendChild(stateText(att.text, att.tone, att.changed && att.text === "Changed today" ? "changed-line is-today" : att.level === "quiet" ? "changed-line" : ""));
     var nextKey = keyDatesOf(p).filter(function (k) { return k.status === "open"; }).sort(byKeyDate)[0];
     if (nextKey) {
-      var kd = el("span", "kd-next", keyDay(nextKey.on_date));
+      var kd = el("span", "kd-next", keyDay(nextKey.on_date) + " \u00b7 " + seriesName(nextKey));
       kd.title = "Next reminder: " + nextKey.text;
       r.date.appendChild(kd);
     }
@@ -4704,8 +4785,6 @@
     rowOpens(r, title, isOpen, function () { toggleProject(p.id); });
     if (isOpen) {
       var inside = el("div", "fold-body project-page");
-      var kind = isArea(p) ? "Ongoing area" : "Project" + (p.stage ? " · " + stageLabel(p) : "");
-      inside.appendChild(el("p", "fine proj-kind", kind + (topics.length ? " · topics: " + topics.map(function (t) { return t.name; }).join(", ") : "")));
       projectPage(p, inside);
       node.appendChild(inside);
     }
@@ -4785,7 +4864,10 @@
 
   // Draws the Projects tab, grouped by how much each needs you; returns how many rows it shows.
   function renderProjects() {
-    var keyRows = renderKeyStrip();
+    // v70: reminders have a view of their own, so their strip is gone from here.
+    $("project-keydates").hidden = true;
+    $("project-keydates").textContent = "";
+    var keyRows = 0;
     renderChangesStrip();
     var visible = state.projects.filter(function (p) { return isTopLevel(p) && inFilter(p) && hit(cardParts(p)); });
     var rank = function (p) { var c = lastChangeOf(p); return c ? c.changed_on + "|" + String(c.created_at || "") : ""; };
@@ -4813,9 +4895,63 @@
       if (extra) g.body.appendChild(extra);
       list.appendChild(g.box);
     };
-    draw("needs", "Needs you", groups.needs, unsorted && unsorted.needs ? unsorted.node : null);
-    draw("active", "Active", groups.active, unsorted && !unsorted.needs ? unsorted.node : null);
-    draw("quiet", "Quiet", groups.quiet, null);
+    // The switch: by organisation (each project a card of its own, quiet ones last, greyed, in a group you can
+    // close), or what needs you first across all of them.
+    var mode = readPref("desk.proj-view", "org") === "attn" ? "attn" : "org";
+    var sw = el("div", "proj-switch");
+    [["org", "By organisation"], ["attn", "What needs you first"]].forEach(function (x) {
+      var bt = button(x[1], "seg" + (mode === x[0] ? " on" : ""), function () { writePref("desk.proj-view", x[0]); render(); });
+      bt.setAttribute("aria-pressed", mode === x[0] ? "true" : "false");
+      sw.appendChild(bt);
+    });
+    list.appendChild(sw);
+    if (mode === "attn") {
+      draw("needs", "Needs you", groups.needs, unsorted && unsorted.needs ? unsorted.node : null);
+      draw("active", "Active", groups.active, unsorted && !unsorted.needs ? unsorted.node : null);
+      draw("quiet", "Quiet", groups.quiet, null);
+      var qd = list.querySelector('details[data-attn="quiet"]');
+      if (qd) qd.open = needles.length ? true : barOpen("quiet-projects", true);
+    } else {
+      Object.keys(ORGS).forEach(function (sp) {
+        var mine = function (l) { return l.filter(function (x) { return x.space === sp; }); };
+        var lively = mine(groups.needs).concat(mine(groups.active));
+        var quiet = mine(groups.quiet);
+        if (!lively.length && !quiet.length) return;
+        var sec = el("section", "proj-org org-" + sp);
+        var head = el("div", "proj-org-head");
+        head.appendChild(el("span", "org-tag", spaceLabel(sp)));
+        var all = lively.length + quiet.length;
+        head.appendChild(el("span", "count", all + (all === 1 ? " project" : " projects and areas")));
+        sec.appendChild(head);
+        var body = el("div", "rows");
+        lively.forEach(function (x) { body.appendChild(projectCard(x)); });
+        sec.appendChild(body);
+        if (quiet.length) {
+          var qf = el("details", "proj-quiet");
+          qf.open = needles.length ? true : barOpen("proj-quiet-" + sp, true);
+          qf.addEventListener("toggle", function () { setBar("proj-quiet-" + sp, qf.open); });
+          var qs = el("summary", "grp-head");
+          qs.appendChild(el("h3", "grp-name", "Quiet"));
+          qs.appendChild(el("span", "count", String(quiet.length)));
+          qf.appendChild(qs);
+          var qb = el("div", "rows");
+          quiet.forEach(function (x) { qb.appendChild(projectCard(x)); });
+          qf.appendChild(qb);
+          sec.appendChild(qf);
+        }
+        list.appendChild(sec);
+      });
+      if (unsorted) {
+        var us = el("section", "proj-org");
+        var uh = el("div", "proj-org-head");
+        uh.appendChild(el("h3", "grp-name", "Not in a project"));
+        us.appendChild(uh);
+        var ub = el("div", "rows");
+        ub.appendChild(unsorted.node);
+        us.appendChild(ub);
+        list.appendChild(us);
+      }
+    }
     var total = visible.length + (showUnsorted ? 1 : 0) + (needles.length ? keyRows : 0);
     var some = state.projects.some(function (p) { return isTopLevel(p) && inFilter(p); });
     $("projects-empty").hidden = some || needles.length > 0 || showUnsorted;
