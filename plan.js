@@ -10,6 +10,7 @@
   var WHOLE = 90;         // a task this long or shorter is never split
   var MIN_PIECE = 45;     // the shortest piece of a split task
   var DAYS_AHEAD = 30;    // far enough to fill this week, next week and the two after
+  var LUNCH = { start: 720, end: 780 }; // 12:00 to 13:00 is never given to a task (meetings and fixed tasks may still sit there)
   var DEFAULTS = {
     windows: [{ start: 720, end: 1170 }, { start: 1440, end: 1560 }],
     days: [1, 2, 3, 4, 5],
@@ -150,7 +151,7 @@
     };
   }
 
-  // input: { tasks, meetings, now (ms), settings, inBlock(task) -> bool }
+  // input: { tasks, meetings, now (ms), settings, inBlock(task) -> bool, holds: [{ start, end }] (ms, time a Push keeps free) }
   // output: { slots: [{ task, start, end, part, parts, block, fixed }], when: { taskId: [slots] }, risk: { taskId: "hard"|"soft" },
   //           unplaced: [tasks], off: [tasks], days: [midnight ms of each working day], free: [what is left], settings, from, until }
   function build(input) {
@@ -174,6 +175,9 @@
       });
     }
 
+    // Lunch is taken out of every working day before anything is placed.
+    spans = subtract(spans, days.map(function (d0) { return { start: d0 + LUNCH.start * MIN, end: d0 + LUNCH.end * MIN }; }));
+
     var busy = (input.meetings || []).filter(function (m) {
       return m && !m.all_day && m.status !== "cancelled" && m.my_response !== "declined" && m.starts_at;
     }).map(function (m) {
@@ -181,6 +185,11 @@
       var b = m.ends_at ? Date.parse(m.ends_at) : a + 30 * MIN;
       return { start: roundDown(a), end: roundUp(Math.max(b, a + STEP * MIN)) };
     }).filter(function (x) { return isFinite(x.start) && x.end > start; });
+    // A Push keeps time free for the work you are doing: nothing is placed in it, so the rest of the plan moves later.
+    (input.holds || []).forEach(function (h) {
+      var a = Number(h && h.start), b = Number(h && h.end);
+      if (isFinite(a) && isFinite(b) && b > a && b > start) busy.push({ start: roundDown(a), end: roundUp(b) });
+    });
 
     var open = (input.tasks || []).filter(function (t) { return t && t.status === "open"; });
     var slots = [];
@@ -292,6 +301,6 @@
 
   root.DeskPlan = {
     build: build, settingsOf: settingsOf, workDayOf: workDayOf, endOfWorkDay: endOfWorkDay,
-    dayKey: dayKey, addDays: addDays, midnight: midnight, DEFAULTS: DEFAULTS, DAYS_AHEAD: DAYS_AHEAD,
+    dayKey: dayKey, addDays: addDays, midnight: midnight, DEFAULTS: DEFAULTS, DAYS_AHEAD: DAYS_AHEAD, LUNCH: LUNCH,
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -266,6 +266,16 @@ Key dates are called reminders everywhere, and have a view of their own.
   and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
   Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
 
+## Version 82
+
+- No task is planned from 12:00 to 13:00 (lunch). Meetings and tasks you fixed at a time may still sit there.
+- Today opens with Now: the task the plan has for this moment, with Done, Open and Push. When nothing is running it
+  says what comes next, and offers Push when the next task starts within the hour.
+- Push keeps the next hour free (to the quarter hour) for the work you are in. The running task and everything after
+  it move later, in the usual order (urgent first, then by date); what no longer fits today goes to the next working
+  day. Push again for one more hour; End push makes the plan again from now; Undo is on the toast. Meetings and
+  fixed tasks do not move. Pushes are saved in `planner_settings.holds`, so the phone and the computer agree.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

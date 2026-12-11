@@ -1998,3 +1998,13 @@ form.kd-form, .rem-list > form.kd-form, #list-proj .proj .sect form.kd-form {
 .kd-form-acts { display: flex; gap: 8px; align-items: center; padding-top: 14px; border-top: 1px solid var(--open-line); }
 .kd-form-acts .primary, .kd-form-acts .btn { min-height: 36px; }
 @media (max-width: 640px) { .kd-form .td-row, .kd-form .td-row.kd-more-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- v82: Now on Today, with Push; a push in the day's plan ---------- */
+#cv-now.next-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px 16px; background: var(--org-tint-strong, var(--surface)); border-color: var(--org-edge, var(--line)); }
+#cv-now.next-up.org { border-left: 5px solid var(--org); }
+#cv-now .next-title { text-transform: none; letter-spacing: 0; color: var(--ink); font-size: 1.125rem; }
+#cv-now .next-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#cv-now .next-acts .btn:not(.join) { background: var(--surface); border-color: var(--org-edge, var(--line)); }
+.prow-hold-title { margin: 0; font-weight: 600; font-size: var(--fs-body); }
+@media (max-width: 520px) { #cv-now { order: -3; } }
+.prow.prow-hold { background: var(--surface-quiet); }

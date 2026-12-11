@@ -2281,6 +2281,7 @@
       parts.push([t.id, t.est_minutes, t.due_on, t.deadline_hard, t.start_on, t.auto_schedule, t.pinned_at, t.urgent, t.horizon, t.project_id, t.slips].join(","));
     });
     planMeetings().forEach(function (m) { parts.push([m.id, m.starts_at, m.ends_at].join(",")); });
+    planHolds().forEach(function (h) { parts.push("hold," + h.start + "," + h.end); });
     var text = parts.join("|");
     var h = 5381;
     for (var i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
@@ -2288,7 +2289,81 @@
   }
 
   function buildPlan(at) {
-    return Plan.build({ tasks: state.tasks, meetings: planMeetings(), now: at, settings: state.planSettings, inBlock: inProtectedBlock });
+    return Plan.build({ tasks: state.tasks, meetings: planMeetings(), now: at, settings: state.planSettings, inBlock: inProtectedBlock, holds: planHolds() });
+  }
+
+  // ----- Push: time kept free for work you cannot stop -----
+  // A push is a stretch from now (an hour, rounded up to the quarter) in which the planner places nothing, so the task
+  // that was running and everything after it move later; what no longer fits today goes to the next working day.
+  // Pushes are saved with your planner settings, so the phone and the computer show the same plan.
+  var PUSH_MINUTES = 60;
+
+  // The pushes that have not ended yet, as { start, end } in ms.
+  function planHolds() {
+    var raw = state.planSettings && Array.isArray(state.planSettings.holds) ? state.planSettings.holds : [];
+    var now = Date.now();
+    return raw.map(function (h) {
+      return { start: Date.parse(h && h.start), end: Date.parse(h && h.end) };
+    }).filter(function (h) { return isFinite(h.start) && isFinite(h.end) && h.end > h.start && h.end > now; });
+  }
+
+  // The push running now, if any (pushes that touch are counted as one).
+  function holdNow() {
+    var now = Date.now();
+    var list = planHolds().sort(function (a, b) { return a.start - b.start; });
+    var cur = null;
+    list.forEach(function (h) {
+      if (cur && h.start <= cur.end) { cur.end = Math.max(cur.end, h.end); return; }
+      if (!cur && h.start <= now && now < h.end) cur = { start: h.start, end: h.end };
+    });
+    return cur;
+  }
+
+  async function saveHolds(list, message, undo) {
+    var rows = list.slice(-20).map(function (h) { return { start: new Date(h.start).toISOString(), end: new Date(h.end).toISOString() }; });
+    var before = state.planSettings && state.planSettings.holds;
+    state.planSettings = Object.assign({}, state.planSettings || {}, { holds: rows });
+    render();
+    var res = await sb.from("planner_settings").update({ holds: rows }).eq("id", true);
+    if (res.error) {
+      state.planSettings = Object.assign({}, state.planSettings, { holds: before || [] });
+      render();
+      notice("The push did not save: " + res.error.message);
+      return false;
+    }
+    toast(message, undo || null);
+    return true;
+  }
+
+  // Push: keep the next hour free (or one more hour after a push that is running), and move the plan later.
+  function pushPlan() {
+    var now = Date.now();
+    var before = planHolds();
+    var cur = holdNow();
+    var q = 15 * MINUTE;
+    var list;
+    var until;
+    if (cur) {
+      until = cur.end + PUSH_MINUTES * MINUTE;
+      list = before.concat([{ start: cur.end, end: until }]);
+    } else {
+      until = Math.ceil((now + PUSH_MINUTES * MINUTE) / q) * q;
+      list = before.concat([{ start: now, end: until }]);
+    }
+    saveHolds(list, "Pushed. Nothing is planned until " + clock(new Date(until)) + "; the rest moves later.", function () {
+      saveHolds(before, "The push was undone.", null);
+    });
+  }
+
+  // Ends the push that is running: the plan is made again from now.
+  function endPush() {
+    var now = Date.now();
+    var before = planHolds();
+    var cur = holdNow();
+    var list = before.filter(function (h) { return h.start > now && (!cur || h.start > cur.end); });
+    saveHolds(list, "The push has ended. Your plan starts again now.", function () {
+      saveHolds(before, "The push is back.", null);
+    });
   }
 
   // The plan holds still while you work: it is made again only when something it depends on changes (a task is ticked,
@@ -2436,6 +2511,84 @@
     return e.kind === "task" ? hit(taskParts(e.task)) : hit(meetingParts(e.meeting));
   }
 
+  // The line of a push in the day's plan: the time it keeps free.
+  function holdRow(h, now) {
+    var row = el("div", "prow prow-hold");
+    var time = el("div", "prow-time");
+    time.appendChild(el("span", "prow-start", clock(new Date(h.start))));
+    time.appendChild(el("span", "prow-len", durText((h.end - h.start) / MINUTE)));
+    row.appendChild(time);
+    row.appendChild(el("span", "prow-cal"));
+    var main = el("div", "prow-main");
+    main.appendChild(el("p", "prow-title prow-hold-title", "Kept free by your push"));
+    main.appendChild(el("div", "prow-quiet", "Until " + clock(new Date(h.end)) + " · your tasks start again after it"));
+    row.appendChild(main);
+    var st = el("div", "prow-state");
+    if (h.start <= now) st.appendChild(stateText("Now", "now"));
+    row.appendChild(st);
+    return row;
+  }
+
+  // Now: what the plan has for this moment, with Push for when you are in work that cannot stop.
+  function renderCoverNow() {
+    var box = $("cv-now");
+    if (!box) return 0;
+    var now = Date.now();
+    box.textContent = "";
+    box.className = "tsec cv-block next-up now-panel";
+    var entries = planEntries(Plan.workDayOf(now, plannerSettings())).filter(function (e) { return e.start <= now && now < e.end; });
+    var running = entries.filter(function (e) { return e.kind === "task"; })[0];
+    var meeting = entries.filter(function (e) { return e.kind === "meeting"; })[0];
+    var hold = holdNow();
+    var main = el("div", "next-main");
+    var top = el("p", "next-label");
+    top.appendChild(el("span", null, "Now"));
+    main.appendChild(top);
+    var actions = el("div", "actions next-acts");
+    var pushBtn = function (label) {
+      var b = button(label, "primary", pushPlan);
+      b.setAttribute("data-push", "1");
+      return b;
+    };
+    if (hold) {
+      main.appendChild(el("h2", "next-title", "Time kept free for what you are doing"));
+      main.appendChild(el("p", "next-when", "Until " + clock(new Date(hold.end)) + ". Your tasks start again after it."));
+      actions.appendChild(pushBtn("Push 1 more hour"));
+      actions.appendChild(button("End push", "btn", endPush));
+    } else if (running) {
+      var t = running.task;
+      orgMark(box, t.space);
+      main.appendChild(el("h2", "next-title", t.title));
+      var left = Math.max(1, Math.round((running.end - now) / MINUTE));
+      var quiet = [clock(new Date(running.start)) + " to " + clock(new Date(running.end)), durText(left) + " left"];
+      if (running.slot.parts > 1) quiet.push("part " + running.slot.part + " of " + running.slot.parts);
+      var name = projectName(t);
+      if (name) quiet.push(name);
+      if (running.slot.fixed) quiet.push("fixed time");
+      main.appendChild(el("p", "next-when", quiet.join(" · ")));
+      actions.appendChild(button("Done", "btn", function () { finishTask(t, null); }));
+      actions.appendChild(button("Open", "btn", function () { goToTask(t); }));
+      if (!running.slot.fixed) actions.appendChild(pushBtn("Push"));
+    } else if (meeting) {
+      orgMark(box, meeting.space);
+      main.appendChild(el("h2", "next-title", meeting.meeting.title || "Meeting"));
+      main.appendChild(el("p", "next-when", "Meeting · " + clock(new Date(meeting.start)) + " to " + clock(new Date(meeting.end))));
+      var join = httpsLink(meeting.meeting.join_url);
+      if (join) actions.appendChild(linkTo(join, "Join", "btn join big"));
+    } else {
+      var next = ((state.plan && state.plan.slots) || []).filter(function (x) { return x.start > now; })[0];
+      main.appendChild(el("h2", "next-title", "Nothing is planned right now"));
+      main.appendChild(el("p", "next-when", next
+        ? "Next: " + next.task.title + ", " + planDayLabel(next.start) + " " + clock(new Date(next.start)) + "."
+        : "Nothing more is planned."));
+      // Already in something when the next task is about to start: push it before it begins.
+      if (next && next.start - now <= PUSH_MINUTES * MINUTE && !next.fixed) actions.appendChild(pushBtn("Push"));
+    }
+    box.appendChild(main);
+    if (actions.childNodes.length) box.appendChild(actions);
+    return 1;
+  }
+
   // Today: your plan for the rest of the working day, in the order of the clock. Returns how many rows it shows.
   function renderCoverPlan() {
     var now = Date.now();
@@ -2459,6 +2612,8 @@
     blk.body.classList.remove("rows");
     blk.body.classList.add("plan-list");
     var rows = needles.length ? mine.filter(entryHit) : mine;
+    var hold = holdNow();
+    if (hold && !needles.length) blk.body.appendChild(holdRow(hold, now));
     rows.forEach(function (e) { blk.body.appendChild(planRow(e, now)); });
     if (!rows.length && !needles.length) {
       var next = state.plan.slots.filter(function (x) { return inFilter(x.task); })[0];
@@ -3084,6 +3239,7 @@
       var res = await sb.from("planner_settings").upsert(row);
       save.disabled = false;
       if (res.error) { problem.textContent = "Not saved: " + res.error.message; problem.hidden = false; return; }
+      row.holds = state.planSettings && state.planSettings.holds ? state.planSettings.holds : [];
       state.planSettings = row;
       state.planSettingsOpen = false;
       state.planForm = null;
@@ -9274,6 +9430,7 @@
 
   function renderToday() {
     var now = Date.now();
+    renderCoverNow();
     renderNextUp(now);
     var calls = renderCalls();
     renderCoverNew();
@@ -11389,7 +11546,7 @@
         sb.from("call_followups").select(CALL_COLS)
           .or('meeting_on.gte.' + localDay(new Date(Date.now() - CALL_DAYS * DAY)) + ',created_at.gte."' + new Date(Date.now() - CALL_DAYS * DAY).toISOString() + '"')
           .order("meeting_on", { ascending: false }).limit(100),
-        sb.from("planner_settings").select("windows, days, block_minutes, block_project, buffer_minutes").limit(1),
+        sb.from("planner_settings").select("windows, days, block_minutes, block_project, buffer_minutes, holds").limit(1),
       ]);
       var failed = results.slice(0, 9).filter(function (r) { return r.error; })[0];
       if (failed) throw new Error(failed.error.message);
