@@ -259,6 +259,13 @@ Key dates are called reminders everywhere, and have a view of their own.
 - The meeting line shows "Your notes"; search finds their text.
 - Tested on a stub of the database with headless Chrome (desktop, phone, dark): no console errors.
 
+## Version 81
+
+- A prep brief that carries your Notion meeting log (`prep.log`) shows two boxes: "In your Notion log" (a link to the
+  log and what is already written for this call) and "Add to the Notion log" (a checklist built from Raise, Still open
+  and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
+  Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
