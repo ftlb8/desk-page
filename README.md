@@ -235,6 +235,16 @@ Key dates are called reminders everywhere, and have a view of their own.
   (the `meeting` field of task-suggest): it keeps the meeting's sources and the suggestion closes on save.
   "Not this one" beside the source line sets it free before saving.
 
+## Version 78
+
+- "Create a doc" and "Create a sheet" in Start it now end in a real Google file. The run writes the content in its
+  drafts (the format is sent with the plan note and again with Start); when it finishes, the page calls the
+  `make-file` function, which makes the Doc or Sheet in your own Drive and puts its link on the run (Links) and on
+  the task. This happens by itself when the page is open as the run finishes (remembered per task in the browser,
+  `desk.make`); otherwise use the buttons.
+- Every finished run with a result or drafts has "Make a Google Doc from this" and "Make a Google Sheet from
+  this". One file per run and kind; nothing is shared.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

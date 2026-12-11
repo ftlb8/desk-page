@@ -1891,8 +1891,9 @@
 
   // ----- Start it -----
   // One section for every way the Desk can help you begin: pick what you want made, say the details, press Prepare.
-  // A reply is prepared as a draft (sent only on your click); a plan goes to Work. Creating the Google file itself
-  // is not built yet: for a doc or a sheet the Desk prepares the content and says so.
+  // A reply is prepared as a draft (sent only on your click); a plan goes to Work. For a doc or a sheet the run
+  // writes the content and the Desk then makes the Google file from it in your own Drive (v78, function make-file):
+  // by itself when the run finishes with the page open, or from the buttons on the finished run.
 
   var START_KINDS = [
     { id: "reply", label: "Draft a reply" },
@@ -1900,6 +1901,94 @@
     { id: "sheet", label: "Create a sheet" },
     { id: "plan", label: "Write a plan" },
   ];
+
+  // v78: what a run must write so that a Google file can be made from it. Sent with the plan note and again with
+  // Start, because the worker only sees what you tell it at Start.
+  var MAKE_FORMAT = {
+    doc: "Write the complete document in the drafts, in Markdown (headings, lists, tables): one draft, or up to four drafts in order when it is long, each under 3,500 characters. Only the document itself in the drafts; the Desk makes the Google Doc from them.",
+    sheet: "Write the complete table in the drafts as Markdown tables: for each tab a line starting with '## ' and the tab name, then one table with the header row first. Formulas may start with =. Only the tables in the drafts; the Desk makes the Google Sheet from them.",
+  };
+  var MAKE_KEY = "desk.make";
+
+  // Which tasks are waiting for a Google file from their next run: { taskId: { kind: "doc" | "sheet", at } }, kept in
+  // the browser. `at` is when you asked: only a run that finishes after it gets the file by itself.
+  function makeAll() {
+    try { var v = JSON.parse(localStorage.getItem(MAKE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (_) { return {}; }
+  }
+  function makeWanted() {
+    var all = makeAll(), out = {};
+    Object.keys(all).forEach(function (id) { if (all[id] && (all[id].kind === "doc" || all[id].kind === "sheet")) out[id] = all[id].kind; });
+    return out;
+  }
+  function rememberMake(taskId, kind) {
+    var all = makeAll();
+    if (kind) all[taskId] = { kind: kind, at: Date.now() }; else delete all[taskId];
+    try { localStorage.setItem(MAKE_KEY, JSON.stringify(all)); } catch (_) { /* the buttons on the run remain */ }
+  }
+  function madeFile(run, kind) {
+    return (Array.isArray(run.outputs) ? run.outputs : []).filter(function (o) { return o && o.made === kind && typeof o.url === "string"; })[0] || null;
+  }
+
+  // Makes the Google Doc or Sheet of a finished run. The function reads the content from the stored run.
+  async function makeFile(run, kind) {
+    var key = "make:" + run.id;
+    if (state.runBusy[key]) return;
+    state.runBusy[key] = kind;
+    delete state.runMsg[key];
+    render();
+    var words = "The file could not be created. Try again.";
+    var ok = false;
+    try {
+      var res = await sb.functions.invoke("make-file", { body: { run_id: run.id, kind: kind } });
+      var data = res && !res.error ? res.data : null;
+      if (data && data.ok === true && data.run && typeof data.run === "object") {
+        ok = true;
+        storeRun(data.run);
+        if (run.task_id !== null && run.task_id !== undefined) rememberMake(run.task_id, null);
+        toast("The Google " + (kind === "doc" ? "Doc" : "Sheet") + " is in your Drive. Its link is on the run and on the task.", null);
+      } else {
+        words = (await failureWords(res, words)).words;
+      }
+    } catch (_) { /* told below */ }
+    delete state.runBusy[key];
+    if (!ok) state.runMsg[key] = words;
+    render();
+  }
+
+  // A finished run whose task asked for a file gets it without another click, once.
+  var makeTried = {};
+  function makeIfWanted(run) {
+    if (!run || run.status !== "done" || run.task_id === null || run.task_id === undefined || makeTried[run.id]) return;
+    var want = makeAll()[run.task_id];
+    var kind = want ? want.kind : "";
+    if ((kind !== "doc" && kind !== "sheet") || madeFile(run, kind)) return;
+    // Only the run you asked the file from: one that finished after you asked.
+    if (!run.finished_at || !(new Date(run.finished_at).getTime() > Number(want.at))) return;
+    makeTried[run.id] = true;
+    makeFile(run, kind);
+  }
+
+  // The buttons on a finished run: make a Google Doc or a Google Sheet from what it wrote.
+  function makeButtons(box, run) {
+    if (run.status !== "done" || (!runDrafts(run).length && !trimmed(run.result))) return;
+    var key = "make:" + run.id;
+    var busy = state.runBusy[key];
+    var line = el("div", "run-make");
+    [["doc", "Google Doc"], ["sheet", "Google Sheet"]].forEach(function (k) {
+      if (madeFile(run, k[0])) return;
+      var b = button(busy === k[0] ? "Creating the " + k[1] + "..." : "Make a " + k[1] + " from this", "btn", function () { makeFile(run, k[0]); });
+      b.disabled = !!busy;
+      line.appendChild(b);
+    });
+    if (!line.childNodes.length) return;
+    line.appendChild(el("span", "fine", "A new file in your own Drive. Nothing is shared."));
+    box.appendChild(line);
+    if (state.runMsg[key]) {
+      var bad = el("p", "error", state.runMsg[key]);
+      bad.setAttribute("role", "alert");
+      box.appendChild(bad);
+    }
+  }
 
   function startChoice(task) {
     if (!state.startIt[task.id]) state.startIt[task.id] = { kind: "", text: "", error: "" };
@@ -1918,10 +2007,13 @@
     }
     if ((c.kind === "doc" || c.kind === "sheet") && !text) { c.error = "Say what the " + c.kind + " should contain."; render(); return; }
     var note = text;
-    if (c.kind === "doc") note = "What I want at the end is a Google Doc. It should contain: " + text + " You cannot create the file yet, so write its complete content in the result, ready for me to paste.";
-    if (c.kind === "sheet") note = "What I want at the end is a Google Sheet. It should have: " + text + " You cannot create the file yet, so give the complete table in the result (tabs, columns and rows), ready for me to paste.";
+    if (c.kind === "doc") note = "What I want at the end is a Google Doc. It should contain: " + text + " " + MAKE_FORMAT.doc;
+    if (c.kind === "sheet") note = "What I want at the end is a Google Sheet. It should have: " + text + " " + MAKE_FORMAT.sheet;
     planTask(task.id, plannedRunOf(task.id), note);
-    if (c.kind !== "plan") toast("The Desk cannot create the " + c.kind + " itself yet. It is planning the content for you to paste.", null);
+    if (c.kind !== "plan") {
+      rememberMake(task.id, c.kind);
+      toast("The Desk is planning the " + c.kind + ". Check the plan and press Start; the Google file is made when it finishes.", null);
+    }
     c.text = "";
     render();
   }
@@ -1958,7 +2050,7 @@
     go.disabled = busy;
     line.appendChild(go);
     line.appendChild(el("span", "fine", c.kind === "doc" || c.kind === "sheet"
-      ? "The Desk cannot create the file yet: it prepares the content for you to paste."
+      ? "The Desk writes the content, then makes the file in your own Drive. Nothing is shared."
       : "Nothing is sent or changed without your click."));
     box.appendChild(line);
     if (c.error || st.error) {
@@ -9991,6 +10083,8 @@
         state.runs = next;
         syncRunPoll();
         if (changed) render();
+        // v78: a run that just finished for a task waiting for its Google file.
+        next.forEach(makeIfWanted);
       }
     } catch (_) { /* the next read tries again */ }
     state.loadingRuns = false;
@@ -10050,7 +10144,10 @@
 
   async function startRun(run, text) {
     var body = { action: "start", run_id: run.id };
-    if (trimmed(text)) body.instructions = trimmed(text);
+    // v78: a run that must end in a Google file is told how to write it.
+    var wanted = run.task_id !== null && run.task_id !== undefined ? makeWanted()[run.task_id] : "";
+    if (MAKE_FORMAT[wanted]) text = (trimmed(text) ? trimmed(text) + "\n\n" : "") + MAKE_FORMAT[wanted];
+    if (trimmed(text)) body.instructions = trimmed(text).slice(0, 4000);
     if (await runCall(runKey(run), "start", body)) {
       if (run.task_id !== null && run.task_id !== undefined) delete state.planOpen[run.task_id];
       forgetBoxes(run.id);
@@ -10607,6 +10704,7 @@
       box.appendChild(richBox(result, "gist run-result"));
     }
     draftsBlock(box, runDrafts(run), "rd:" + run.id);
+    makeButtons(box, run);
     var flags = textList(run.flags);
     if (flags.length) { box.appendChild(label("Check these")); box.appendChild(bulletList(flags)); }
     var links = (Array.isArray(run.outputs) ? run.outputs : []).map(function (o) {

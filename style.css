@@ -441,6 +441,8 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .nl-d3 { margin-left: 48px; }
 .nl-d4 { margin-left: 64px; }
 .task-no { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* v78: the buttons that make a Google file from a finished run. */
+.run-make { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
 .owed-head { margin: 12px 0 4px; font-size: var(--fs-quiet); color: var(--muted); font-weight: 600; }
 .owed { margin-top: 8px; }
 .owed-row { display: block; width: 100%; padding: 6px 8px; margin: 0 0 2px -8px; border: 0; border-radius: var(--radius-ctl); background: none; text-align: left; font-size: var(--fs-body); max-width: calc(100% + 8px); }
