@@ -220,6 +220,21 @@ Key dates are called reminders everywhere, and have a view of their own.
   a clear outline and the buttons on their own line: the reminder, then date, last day and repeat, the note, then
   the warning and the project.
 
+## Version 77
+
+- Every task shows its number: `#95` leads the second line of the task line, the opened task ends with "Task #95",
+  and the task page is headed "Task #95". Typing `#95` in the search box finds it.
+- "Why this is on your list" for a task from a meeting shows, under each source, the whole part of the note that
+  covers it (`section` on the source entry, filled by the meeting-notes function): the section of the Granola note
+  and the topic of your written notes, with bold kept and links as chips. The short quote is shown only when no
+  section is kept.
+- A task with sources of its own (`tasks.sources`: added from a call, or attached later by the meeting reader) gets
+  the same block, led by "Discussed in a meeting". A task added from a call follow-up now stores its Granola note
+  as a source.
+- A task you type that is the same action as an open suggestion from your meetings is made from that suggestion
+  (the `meeting` field of task-suggest): it keeps the meeting's sources and the suggestion closes on save.
+  "Not this one" beside the source line sets it free before saving.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

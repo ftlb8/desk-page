@@ -409,6 +409,23 @@
     return /^granola\b/i.test(String(source.label || ""));
   }
 
+  // v77: a task's own meeting sources (tasks.sources): where it was discussed, for a task that was not made from a
+  // suggestion (typed by hand, or added from a call). Same shape as an item's sources.
+  function ownSources(task) {
+    return task && Array.isArray(task.sources) ? task.sources.filter(function (x) { return x && x.label; }) : [];
+  }
+
+  // Those sources as a stand-in item, so they are drawn exactly as a suggestion's are. Null when the task has none.
+  function taskMeeting(task) {
+    var own = ownSources(task);
+    return own.length ? { id: null, space: task.space, origin: "notes", kind: "todo", title: task.title, summary: task.context, sources: own } : null;
+  }
+
+  // v77: the number of a task, to refer to it: "#95".
+  function taskNo(task) {
+    return task && task.id !== null && task.id !== undefined ? "#" + task.id : "";
+  }
+
   function meetingDay(value) {
     return value ? new Date(value + "T12:00:00").toLocaleDateString([], { day: "numeric", month: "short" }) : null;
   }
@@ -510,12 +527,13 @@
       var m = item.messages;
       parts.push(authorLabel(item), whereLabel(item), m.subject, m.body);
     }
-    sourcesOf(item).forEach(function (x) { parts.push(x.label, x.quote, x.detail); });
+    sourcesOf(item).forEach(function (x) { parts.push(x.label, x.quote, x.detail, x.heading, x.section); });
     return parts;
   }
 
   function taskParts(task) {
-    var parts = [task.title, task.context, task.notes, projectName(task), task.asked_by];
+    var parts = [task.title, task.context, task.notes, projectName(task), task.asked_by, taskNo(task)];
+    ownSources(task).forEach(function (x) { parts.push(x.label, x.quote, x.detail, x.heading, x.section); });
     if (task.urgent && task.status === "open") parts.push("urgent");
     (Array.isArray(task.steps) ? task.steps : []).forEach(function (x) { parts.push(x && x.text); });
     (Array.isArray(task.links) ? task.links : []).forEach(function (x) { parts.push(x && x.label); });
@@ -720,9 +738,61 @@
   // What an item rests on, behind one fold: the words of the meeting notes, a Google Docs comment notice, or the
   // original message. Null when it has none (typed by hand, or notes without a quote) so nothing empty is drawn.
   // The same fold is used under an opened inbox item and under an opened task made from it.
+  // v77: one line of a note with what it holds kept: bold, and links as chips. Written as text, never as markup.
+  function noteInline(parent, text) {
+    var str = String(text)
+      .replace(/<link-preview\b[^>]*\bsource="([^"]+)"[^>]*\/?>/g, "$1")
+      .replace(/<\/?[a-z][^>]*>/gi, "");
+    var re = /\*\*([^*\n]+)\*\*|\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>"')\]]+)/g;
+    var last = 0, m;
+    while ((m = re.exec(str))) {
+      if (m.index > last) parent.appendChild(document.createTextNode(str.slice(last, m.index)));
+      var end = m.index + m[0].length;
+      if (m[1] !== undefined) {
+        parent.appendChild(el("strong", null, m[1]));
+      } else {
+        var raw = m[3] || m[4].replace(/[.,;:!?]+$/, "");
+        if (!m[3]) end = m.index + raw.length;
+        var href = F.safeUrl(raw);
+        var name = m[2] ? m[2].replace(/[*_`\\]/g, "").trim() : "";
+        if (href) {
+          var a = linkTo(href, (name && !/^https?:/i.test(name) ? name : F.host(href)) + " \u2197", "chip");
+          a.title = href;
+          parent.appendChild(a);
+        } else parent.appendChild(document.createTextNode(str.slice(m.index, end)));
+      }
+      last = end;
+      re.lastIndex = end;
+    }
+    if (last < str.length) parent.appendChild(document.createTextNode(str.slice(last)));
+  }
+
+  // v77: the whole part of a note that a source keeps, line by line, list items indented as they are in the note.
+  function noteBlock(text) {
+    var box = el("div", "note-part");
+    var lead = function (l) {
+      var n = 0;
+      for (var i = 0; i < l.length; i++) { if (l[i] === "\t") n += 4; else if (l[i] === " ") n += 1; else break; }
+      return n;
+    };
+    var lines = String(text || "").split("\n").filter(function (l) { return l.trim(); });
+    var widths = [];
+    lines.forEach(function (l) { var w = lead(l); if (widths.indexOf(w) < 0) widths.push(w); });
+    widths.sort(function (a, b) { return a - b; });
+    lines.forEach(function (l) {
+      var t = l.trim();
+      var h = /^#{1,6}\s+(.*)$/.exec(t);
+      var li = /^(?:[-*+\u2022]|\d+[.)])\s+(.*)$/.exec(t);
+      var p = el("p", "nl nl-d" + Math.min(widths.indexOf(lead(l)), 4) + (li ? " nl-li" : "") + (h ? " nl-h" : ""));
+      noteInline(p, (h ? h[1] : li ? li[1] : t).replace(/^\[[ xX]\]\s+/, ""));
+      box.appendChild(p);
+    });
+    return box;
+  }
+
   function sourceFold(item) {
     if (fromNotes(item)) {
-      var told = sourcesOf(item).filter(function (x) { return x.quote || x.detail; });
+      var told = sourcesOf(item).filter(function (x) { return x.quote || x.detail || x.section; });
       if (!told.length) return null;
       var said = el("details", "message");
       said.appendChild(el("summary", null, told.length > 1 ? "From the meeting · " + told.length + " sources" : "From the notes"));
@@ -731,9 +801,16 @@
         var block = el("div", "said");
         var day = meetingDay(x.meeting_on);
         block.appendChild(el("p", "said-from", x.label + (day ? " · " + day : "")));
-        if (x.quote) block.appendChild(el("p", "body", x.quote));
+        // The words it rests on; when the whole part of the note is kept, that part holds them.
+        if (x.quote && !x.section) block.appendChild(el("p", "body", x.quote));
         // What the summary above already says is not repeated.
         if (x.detail && x.detail !== item.summary) block.appendChild(el("p", "said-detail", x.detail));
+        if (x.section) {
+          var part = el("div", "said-part");
+          part.appendChild(el("p", "said-part-head", (isGranola(x) ? "In the Granola note" : "In your notes") + (x.heading ? ", under \u201c" + x.heading + "\u201d" : "") + ":"));
+          part.appendChild(noteBlock(x.section));
+          block.appendChild(part);
+        }
         saidIn.appendChild(block);
       });
       return said;
@@ -1415,7 +1492,7 @@
   // meeting it came out of. { name, lead, tail } for "<lead><name><tail>", or null.
   function askedParts(task) {
     if (trimmed(task.asked_by)) return { lead: "", name: trimmed(task.asked_by), tail: " asked" };
-    var from = sourceItemOf(task.source_item_id);
+    var from = sourceItemOf(task.source_item_id) || taskMeeting(task);
     if (!from) return null;
     if (fromNotes(from)) {
       var src = sourcesOf(from)[0];
@@ -1702,14 +1779,32 @@
   // "Why this is on your list": the message or meeting the task was made from, in full, and the conversation around it.
   function whyNodes(task) {
     var from = sourceItemOf(task.source_item_id);
-    if (!from) return [];
-    var m = from.messages;
-    if (m && m.body && !fromNotes(from) && !docNotice(from)) return [whyRows(task, from)];
-    var out = taskSourceNodes(task);
-    // The original message is shown open here: it is the context, not an extra.
-    out.forEach(function (n) { if (n.tagName === "DETAILS") n.open = true; });
-    var ctx = contextFold(from);
-    if (ctx) out.push(ctx);
+    var own = taskMeeting(task);
+    if (!from && !own) return [];
+    var out = [];
+    if (from) {
+      var m = from.messages;
+      if (m && m.body && !fromNotes(from) && !docNotice(from)) out = [whyRows(task, from)];
+      else {
+        out = taskSourceNodes(task);
+        // The original message is shown open here: it is the context, not an extra.
+        out.forEach(function (n) { if (n.tagName === "DETAILS") n.open = true; });
+        var ctx = contextFold(from);
+        if (ctx) out.push(ctx);
+      }
+    }
+    // v77: the meeting a task of your own was discussed in, with what each note says about it.
+    if (own) {
+      var line = el("p", "hint");
+      line.appendChild(document.createTextNode("Discussed in a meeting: "));
+      sourceLinks(own).forEach(function (link) {
+        line.appendChild(linkTo(link.href, link.label + " \u2197", "chip"));
+        line.appendChild(document.createTextNode(" "));
+      });
+      out.push(line);
+      var said = sourceFold(own);
+      if (said) { said.open = true; out.push(said); }
+    }
     return out;
   }
 
@@ -1934,7 +2029,7 @@
     }));
     rail.appendChild(actions);
     var steps = Array.isArray(task.steps) ? task.steps : [];
-    rail.appendChild(el("p", "fine tcard-more", (steps.length ? steps.filter(function (x) { return x && x.done; }).length + " of " + steps.length + " steps done. " : "") + "Steps, notes, documents and history are on the task page."));
+    rail.appendChild(el("p", "fine tcard-more", (steps.length ? steps.filter(function (x) { return x && x.done; }).length + " of " + steps.length + " steps done. " : "") + "Task " + taskNo(task) + ". Steps, notes, documents and history are on the task page."));
     grid.appendChild(main);
     grid.appendChild(rail);
     box.appendChild(grid);
@@ -1994,7 +2089,7 @@
     var out = [];
     var day = function (iso) { return shortDate(new Date(iso)); };
     var from = sourceItemOf(task.source_item_id);
-    if (task.created_at) out.push({ when: day(task.created_at), text: from ? (fromNotes(from) ? "Made from a meeting" : "Made from a message" + (askedParts(task) && !trimmed(task.asked_by) ? " by " + askedParts(task).name : "")) : "Added by you" });
+    if (task.created_at) out.push({ when: day(task.created_at), text: from ? (fromNotes(from) ? "Made from a meeting" : "Made from a message" + (askedParts(task) && !trimmed(task.asked_by) ? " by " + askedParts(task).name : "")) : ownSources(task).length ? "Added from a meeting" : "Added by you" });
     if (task.first_due_on && task.slips) out.push({ when: shortDate(new Date(task.first_due_on + "T12:00:00")), text: "First due date. Moved later " + (task.slips === 1 ? "once" : task.slips + " times") + " since." });
     runsOfTask(task.id).slice().reverse().forEach(function (run) {
       out.push({ when: day(run.created_at), text: run.status === "planned" ? "The Desk wrote a plan" : RUN_ACTIVE[run.status] ? "The Desk started working on it" : "The Desk worked on it" });
@@ -5235,6 +5330,8 @@
 
   function taskSub(task, where) {
     var parts = [];
+    // v77: the task's number leads the second line, so a task can be named by it.
+    if (taskNo(task)) parts.push(el("span", "task-no", taskNo(task)));
     var asked = askedNode(task);
     if (asked) parts.push(asked);
     if (task.status === "open") {
@@ -5818,7 +5915,7 @@
 
   function showDialog(task, hint) {
     draft = task;
-    $("td-heading").textContent = task.id ? "Task" : "New task";
+    $("td-heading").textContent = task.id ? "Task " + taskNo(task) : "New task";
     $("td-hint").hidden = !hint;
     $("td-hint").textContent = hint || "";
     $("td-title").value = task.title || "";
@@ -5848,6 +5945,18 @@
     drawRelated();
 
     writeSource($("td-source"), task.source_item_id);
+    // v77: a typed task matched to a suggestion from your meetings can be set free of it before saving.
+    if (!task.id && task.matched && task.source_item_id) {
+      $("td-source").appendChild(button("Not this one", "quiet", function () {
+        var drop = task.matchLinks || [];
+        task.links = task.links.filter(function (l) { return drop.indexOf(l.url) < 0; });
+        task.source_item_id = null;
+        task.matched = false;
+        writeSource($("td-source"), null);
+        drawLinks();
+        drawPageContext(task);
+      }));
+    }
     $("td-body").scrollTop = 0;
     $("td-extra").hidden = !task.id || task.status !== "open";
     $("td-asked").value = task.asked_by || "";
@@ -5894,6 +6003,30 @@
     task.steps = (s.steps || []).map(function (text) { return { text: String(text), done: false }; });
     task.related = Array.isArray(s.related) ? s.related : [];
     return task;
+  }
+
+  // v77: a task you typed that is the same action as an open suggestion from your meeting notes is made from that
+  // suggestion: it keeps the notes' and Granola's context, and the suggestion closes when the task is saved.
+  function withMeeting(task, s) {
+    var m = s && s.meeting;
+    if (!m || task.source_item_id) return task;
+    var item = state.items.filter(function (i) { return sameId(i.id, m.item_id); })[0];
+    if (!item || item.space !== task.space || !fromNotes(item) || (item.status !== "open" && item.status !== "snoozed")) return task;
+    task.source_item_id = item.id;
+    task.matched = true;
+    task.matchLinks = [];
+    sourceLinks(item).forEach(function (link) {
+      task.links.push({ label: link.name || link.label, url: link.href });
+      task.matchLinks.push(link.href);
+    });
+    if (!task.due_on && item.due_on) task.due_on = item.due_on;
+    return task;
+  }
+
+  function typedHint(task, s) {
+    if (!s) return "Could not get a suggestion. Fill in what you need, then save.";
+    return task.matched ? "Suggested from what you typed. It is the same as a suggestion from your meetings, so it keeps that meeting's notes. Change anything, then save."
+      : "Suggested from what you typed. Change anything, then save.";
   }
 
   // `startSteps` are the steps of a Start; they are added to the ones the suggestion brings.
@@ -8240,6 +8373,18 @@
     return true;
   }
 
+  // v77: where a task added from a call was discussed. The meeting reader later adds the whole part of the note,
+  // and the written notes when they mention it too.
+  function callSources(f, p, href) {
+    var title = trimmed(f.meeting_title);
+    if (!title || !href) return [];
+    var entry = { label: "Granola: " + title.slice(0, 80), url: href };
+    if (/^\d{4}-\d{2}-\d{2}$/.test(f.meeting_on || "")) entry.meeting_on = f.meeting_on;
+    if (trimmed(p.quote)) entry.quote = trimmed(p.quote).slice(0, 300);
+    if (trimmed(p.context)) entry.detail = trimmed(p.context).slice(0, 600);
+    return [entry];
+  }
+
   // The task row, the same columns saveDraft writes.
   async function insertCallTask(f, p) {
     var proj = callProject(f, p);
@@ -8257,6 +8402,7 @@
       links: href ? [{ label: "Granola note", url: href }] : [],
       steps: [],
       related: [],
+      sources: callSources(f, p, href),
     };
     var res;
     try {
@@ -10671,7 +10817,7 @@
         sb.from("channels").select("space, slack_channel_id, name, kind").limit(5000),
         sb.from("accounts").select("space, slack_url, slack_user_id, slack_team_id, email"),
         sb.from("tasks")
-          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, asked_by, projects(name)")
+          .select("id, space, project_id, title, notes, context, links, steps, related, repeat, horizon, urgent, status, due_on, source_item_id, slips, first_due_on, created_at, done_at, est_minutes, deadline_hard, start_on, auto_schedule, pinned_at, asked_by, sources, projects(name)")
           .or('status.eq.open,and(status.eq.done,done_at.gte."' + since + '")')
           .order("created_at", { ascending: true })
           .limit(1000),
@@ -11055,7 +11201,8 @@
     add.textContent = "Working it out…";
     var space = state.filter !== "all" ? state.filter : readPref("desk.task-space", "metaculus");
     var s = await suggest({ text: text, space: state.filter !== "all" ? state.filter : null });
-    showDialog(withSuggestion(blankTask(space, text), s), s ? "Suggested from what you typed. Change anything, then save." : "Could not get a suggestion. Fill in what you need, then save.");
+    var typed = withMeeting(withSuggestion(blankTask(space, text), s), s);
+    showDialog(typed, typedHint(typed, s));
     add.disabled = false;
     add.textContent = "Add";
     $("task-title").value = "";
@@ -11072,7 +11219,8 @@
     var picked = $("cvnote-space").value;
     var space = state.filter !== "all" ? state.filter : (picked || readPref("desk.task-space", "metaculus"));
     var s = await suggest({ text: text, space: state.filter !== "all" ? state.filter : (picked || null) });
-    showDialog(withSuggestion(blankTask(space, text), s), s ? "Suggested from what you typed. Change anything, then save." : "Could not get a suggestion. Fill in what you need, then save.");
+    var typed = withMeeting(withSuggestion(blankTask(space, text), s), s);
+    showDialog(typed, typedHint(typed, s));
     add.disabled = false;
     add.textContent = "Add as task";
     box.value = "";

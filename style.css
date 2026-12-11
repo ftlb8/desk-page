@@ -427,6 +427,20 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .said-from { margin: 0; font-size: var(--fs-quiet); color: var(--muted); }
 .said .body { margin-top: 4px; }
 .said-detail { margin: 4px 0 0; }
+/* v77: the whole part of a note under a source, and the task's number on its line. */
+.said-part { margin-top: 8px; padding: 8px 12px; border-left: 2px solid var(--org-edge, var(--line)); background: var(--surface, transparent); border-radius: 0 var(--radius-ctl) var(--radius-ctl) 0; }
+.said-part-head { margin: 0 0 4px; font-size: var(--fs-quiet); color: var(--muted); }
+.note-part { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.sect-why .note-part { max-height: 360px; overflow-y: auto; }
+.nl { margin: 3px 0; }
+.nl-h { font-weight: 600; margin-top: 8px; }
+.nl-li { position: relative; padding-left: 14px; }
+.nl-li::before { content: "\2022"; position: absolute; left: 2px; color: var(--muted); }
+.nl-d1 { margin-left: 16px; }
+.nl-d2 { margin-left: 32px; }
+.nl-d3 { margin-left: 48px; }
+.nl-d4 { margin-left: 64px; }
+.task-no { color: var(--muted); font-variant-numeric: tabular-nums; }
 .owed-head { margin: 12px 0 4px; font-size: var(--fs-quiet); color: var(--muted); font-weight: 600; }
 .owed { margin-top: 8px; }
 .owed-row { display: block; width: 100%; padding: 6px 8px; margin: 0 0 2px -8px; border: 0; border-radius: var(--radius-ctl); background: none; text-align: left; font-size: var(--fs-body); max-width: calc(100% + 8px); }
