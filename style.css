@@ -618,6 +618,14 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .prep-cell .cv-ref { display: inline; text-align: left; }
 .prep-why { margin-left: 6px; }
 .prep-read { margin: 12px 0 0; overflow-wrap: anywhere; }
+/* v80: your notes for a meeting, above its prep brief */
+.meet-notes { margin: 0 0 12px; }
+.meet-notes > .owed-head:first-child { margin-top: 0; }
+.meet-notes .pre { margin: 0 0 4px; }
+.meet-notes .prep-gap { display: block; margin: 4px 0; }
+.meet-notes textarea.meet-note-edit { margin-top: 0; min-height: 96px; resize: vertical; overflow-y: auto; }
+.meet-notes .actions { margin-top: 8px; }
+.meet-note-hint { margin: 8px 0 0; }
 .prep .cv-written { margin-top: 12px; }
 .cv-written { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: var(--fs-quiet); color: var(--muted); }
 .note-form.cv-pad { margin: 0; }

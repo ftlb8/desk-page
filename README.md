@@ -250,6 +250,15 @@ Key dates are called reminders everywhere, and have a view of their own.
 - A collapsed task shows only its line: the plan panel is drawn inside the opened task and closes with it. Opening
   the task again shows the plan again.
 
+## Version 80
+
+- Your notes on a meeting: "Add notes" on an opened meeting and on Today's next meeting; once written they show as
+  "Your notes" above the prep brief, with Edit. Kept on the meeting (`my_notes`, `my_notes_at`); the page may change
+  only those two columns. What you type survives a redraw; a save that fails keeps the text and says so.
+- The prep brief reads them (`meeting-prep`). When the notes changed after the brief was written, a line says so.
+- The meeting line shows "Your notes"; search finds their text.
+- Tested on a stub of the database with headless Chrome (desktop, phone, dark): no console errors.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.

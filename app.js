@@ -56,6 +56,7 @@
     moveOpen: null,    // "taskId:start" of the plan line whose Move choices are open
     dueAsk: null,      // { id, to }: a due date that cannot move is about to be changed
     sumEdit: null,     // { id, text } while a task's summary is being rewritten in place
+    meetNotes: {},     // meeting id -> { text, saving, error } while your notes for that meeting are being written
     startIt: {},       // task id -> { kind, text, error }: what you chose under Start it
     startOpen2: {},    // task ids whose Start it fold you opened (true) or closed (false)
     ctx: {},           // item id -> { loading, rows, mode, error }: the conversation around its message
@@ -142,7 +143,7 @@
     reactErr: {},     // item id -> the plain error from the last reaction that failed
     reactOff: {},     // space -> true once the Desk learned that reactions are not turned on for that workspace (this page session only)
     reactNote: {},    // item id -> true after a check mark was confirmed: the item closes when Slack reports it
-    fresh: { starts: {}, covers: {}, runs: {}, preps: {} }, // rows just received from a function, kept until a load has them too
+    fresh: { starts: {}, covers: {}, runs: {}, preps: {}, meetNotes: {} }, // rows just received from a function, kept until a load has them too
     followups: [],    // the proposals after your calls (call_followups of the last 7 days)
     deskOpen: {},     // inbox item id -> true while its "Let the Desk start it" fold is open
     callOpen: {},     // follow-up id -> true/false once you opened or closed its card (cards start closed)
@@ -552,7 +553,7 @@
   }
 
   function meetingParts(m) {
-    var parts = [m.title, m.brief];
+    var parts = [m.title, m.brief, m.my_notes];
     var prep = prepOf(m);
     if (prep && prep.summary) parts.push(prep.summary);
     prepLines(prep).forEach(function (x) { parts.push(x.text, x.why); });
@@ -3446,6 +3447,7 @@
   // What opening the row shows: "Prep ready", "Context", "3 to deliver", in that order.
   function meetingMore(m, extras) {
     var parts = [];
+    if (meetNoteOf(m) || state.meetNotes[m.id]) parts.push("Your notes");
     if (state.prepping[m.id]) parts.push("Preparing");
     else if (prepOf(m)) parts.push("Prep ready");
     if (extras.brief) parts.push("Context");
@@ -3630,14 +3632,123 @@
     return box;
   }
 
-  // The fold with the prep, the brief and what you owe; null when the meeting has none of them.
+  // ---------- Your notes for a meeting (v80) ----------
+  // What you write for a meeting before it: kept on the meeting (my_notes, my_notes_at), read by the prep brief with its
+  // other sources. Written in place; what you type is kept across redraws until you save or cancel.
+
+  var MEET_NOTE_MAX = 8000;
+
+  function meetNoteOf(m) { return typeof m.my_notes === "string" && m.my_notes.trim() ? m.my_notes : ""; }
+
+  function canNote(m) { return m.status !== "cancelled"; }
+
+  // Your notes were changed after the prep brief was written, so the brief has not read them as they are now.
+  function notesNewerThanPrep(m) {
+    if (!prepOf(m) || !m.my_notes_at || !m.prepped_at) return false;
+    return (Date.parse(m.my_notes_at) || 0) > (Date.parse(m.prepped_at) || 0);
+  }
+
+  // Keeps notes you just saved until a load has them too.
+  function mergeMeetNotes(rows) {
+    Object.keys(state.fresh.meetNotes).forEach(function (id) {
+      var f = state.fresh.meetNotes[id];
+      var row = rows.filter(function (r) { return String(r.id) === id; })[0];
+      var caughtUp = row && (Date.parse(row.my_notes_at) || 0) >= (Date.parse(f.my_notes_at) || 0);
+      if (!row || caughtUp || Date.now() - f.at > 30000) { delete state.fresh.meetNotes[id]; return; }
+      row.my_notes = f.my_notes;
+      row.my_notes_at = f.my_notes_at;
+    });
+    return rows;
+  }
+
+  function startMeetNote(m) {
+    if (!state.meetNotes[m.id]) state.meetNotes[m.id] = { text: meetNoteOf(m), saving: false, error: "" };
+    state.openMeetings[m.id] = true;
+    render();
+    var box = onPage('[data-keep="meet-note-' + m.id + '"]');
+    if (box) box.focus({ preventScroll: true });
+  }
+
+  async function saveMeetNote(m) {
+    var form = state.meetNotes[m.id];
+    if (!form || form.saving) return;
+    var text = trimmed(form.text).slice(0, MEET_NOTE_MAX) || null;
+    form.saving = true;
+    form.error = "";
+    render();
+    var when = new Date().toISOString();
+    var res;
+    try {
+      res = await sb.from("meetings").update({ my_notes: text, my_notes_at: when }).eq("id", m.id).select("id, my_notes, my_notes_at");
+    } catch (err) {
+      res = { error: err };
+    }
+    var saved = res && !res.error && Array.isArray(res.data) ? res.data[0] : null;
+    if (!saved) {
+      form.saving = false;
+      form.error = "Your notes were not saved. Try again.";
+      render();
+      return;
+    }
+    var row = state.meetings.filter(function (x) { return sameId(x.id, m.id); })[0];
+    if (row) { row.my_notes = saved.my_notes; row.my_notes_at = saved.my_notes_at; }
+    state.fresh.meetNotes[String(m.id)] = { my_notes: saved.my_notes, my_notes_at: saved.my_notes_at, at: Date.now() };
+    delete state.meetNotes[m.id];
+    render();
+  }
+
+  // "Your notes" of a meeting: the text with Edit, or the box you write in. Null when there is nothing to show
+  // (no notes and not writing): the "Add notes" button stands with the other actions then.
+  function meetNotesBlock(m) {
+    var form = state.meetNotes[m.id];
+    var text = meetNoteOf(m);
+    if (!form && !text) return null;
+    var box = el("div", "meet-notes");
+    box.appendChild(label("Your notes"));
+    if (!form) {
+      box.appendChild(linkedText("gist pre", text));
+      if (notesNewerThanPrep(m)) box.appendChild(stateText("Changed since the prep brief was written. Prep again to have it read them.", "soon", "prep-gap"));
+      box.appendChild(button("Edit", "quiet", function () { startMeetNote(m); }));
+      return box;
+    }
+    var area = document.createElement("textarea");
+    area.className = "note-edit meet-note-edit";
+    area.rows = Math.min(14, Math.max(4, form.text.split("\n").length + 1));
+    area.maxLength = MEET_NOTE_MAX;
+    area.value = form.text;
+    area.placeholder = "What you want from this meeting: points to raise, questions, things to bring.";
+    area.setAttribute("aria-label", "Your notes for this meeting");
+    area.setAttribute("data-keep", "meet-note-" + m.id);
+    area.disabled = !!form.saving;
+    area.addEventListener("input", function () { form.text = area.value; });
+    box.appendChild(area);
+    if (form.error) { var bad = el("p", "error", form.error); bad.setAttribute("role", "alert"); box.appendChild(bad); }
+    var acts = el("div", "actions");
+    var save = button(form.saving ? "Saving…" : "Save", "primary small", function () { saveMeetNote(m); });
+    save.disabled = !!form.saving;
+    acts.appendChild(save);
+    var cancel = button("Cancel", "btn small subtle", function () { delete state.meetNotes[m.id]; render(); });
+    cancel.disabled = !!form.saving;
+    acts.appendChild(cancel);
+    box.appendChild(acts);
+    box.appendChild(el("p", "att-quiet meet-note-hint", "The prep brief reads these with the last notes, your to-dos and projects."));
+    return box;
+  }
+
+  function addNotesButton(m, small) {
+    return button("Add notes", "btn" + (small ? " small" : "") + " subtle", function () { startMeetNote(m); });
+  }
+
+  // The fold with your notes, the prep, the brief and what you owe; null when the meeting has none of them.
   function meetingFold(m) {
     var extras = meetingExtras(m);
     var prep = prepBlock(m);
-    if (!prep && !extras.brief && !extras.owed.length) return null;
+    var notes = canNote(m) ? meetNotesBlock(m) : null;
+    if (!prep && !notes && !extras.brief && !extras.owed.length) return null;
     var fold = el("details", "message");
     fold.appendChild(el("summary", null, meetingMore(m, extras) || "Prep brief"));
     var foldBox = foldIn(fold);
+    if (notes) foldBox.appendChild(notes);
     if (prep) foldBox.appendChild(prep);
     if (extras.brief) {
       if (prep) foldBox.appendChild(label("Context"));
@@ -3679,7 +3790,7 @@
     if (preppable) r.acts.appendChild(prepButton(m, now, true));
     if (join && !ended) r.acts.appendChild(linkTo(join, "Join", "btn small join"));
 
-    var hasMore = !!(preppable || extras.brief || extras.owed.length || cal || (join && ended));
+    var hasMore = !!(preppable || canNote(m) || extras.brief || extras.owed.length || cal || (join && ended));
     // A meeting that does not open shows its whole title
     if (!hasMore) { node.classList.add("full"); return node; }
     rowOpens(r, title, isOpen, function () {
@@ -3690,13 +3801,17 @@
     });
     if (isOpen) {
       var box = el("div", "fold-body meeting-open");
+      var notes = canNote(m) ? meetNotesBlock(m) : null;
+      if (notes) box.appendChild(notes);
       var prep = prepBlock(m);
       if (prep) box.appendChild(prep);
       if (extras.brief) { box.appendChild(label("Context")); box.appendChild(el("p", "gist", extras.brief)); }
       if (extras.owed.length) box.appendChild(owedBox(extras.owed));
       var withPrepButton = preppable && !prep;
-      if (withPrepButton || cal || (join && ended)) {
+      var withNotesButton = canNote(m) && !notes;
+      if (withPrepButton || withNotesButton || cal || (join && ended)) {
         var actions = el("div", "actions");
+        if (withNotesButton) actions.appendChild(addNotesButton(m, false));
         if (withPrepButton) actions.appendChild(prepButton(m, now, false));
         if (join && ended) actions.appendChild(linkTo(join, "Join", "btn join"));
         if (cal) actions.appendChild(linkTo(cal, "Open in Calendar", "btn"));
@@ -8124,11 +8239,12 @@
     main.appendChild(el("p", "next-when", whenLabel(m, now)));
     box.appendChild(main);
     var actions = el("div", "actions next-acts");
+    if (canNote(m) && !meetNoteOf(m) && !state.meetNotes[m.id]) actions.appendChild(addNotesButton(m, false));
     if (canPrep(m)) actions.appendChild(prepButton(m, now, false));
     var join = httpsLink(m.join_url);
     if (join) actions.appendChild(linkTo(join, "Join", "btn join big"));
     box.appendChild(actions);
-    if (prepOf(m)) {
+    if (prepOf(m) || meetNoteOf(m) || state.meetNotes[m.id]) {
       var fold = meetingFold(m);
       if (fold) { fold.classList.add("next-fold"); box.appendChild(fold); }
     }
@@ -10923,7 +11039,7 @@
         sb.from("projects").select("id, space, name, kind, parent_id, open_now, is_plan, what, stage, depends_on, next_step, target_on, people, tools, links, standing, review, reviewed_at, updated_at").eq("status", "active").order("name").limit(1000),
         // From the start of today (a little earlier, so all-day events dated in another time zone are not missed).
         sb.from("meetings")
-          .select("id, space, event_id, title, starts_at, ends_at, all_day, status, my_response, join_url, event_url, location, organizer, attendees, recurring_event_id, brief, owed, prep, prepped_at")
+          .select("id, space, event_id, title, starts_at, ends_at, all_day, status, my_response, join_url, event_url, location, organizer, attendees, recurring_event_id, brief, owed, prep, prepped_at, my_notes, my_notes_at")
           .gte("starts_at", new Date(dayStart(new Date()) - 14 * 60 * 60 * 1000).toISOString())
           .neq("status", "cancelled")
           .order("starts_at", { ascending: true })
@@ -10954,7 +11070,7 @@
       state.accounts = index(results[2].data, function (a) { return a.space; });
       state.tasks = results[3].data || [];
       state.projects = results[4].data || [];
-      state.meetings = mergePreps(results[5].data || []);
+      state.meetings = mergeMeetNotes(mergePreps(results[5].data || []));
       // A note you just saved stays on screen until the database has it.
       state.notes = (results[6].data || []).concat(state.notes.filter(function (n) { return n.pending; }));
       state.covers = mergeCovers(results[7].data || []);
