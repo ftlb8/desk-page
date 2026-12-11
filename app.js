@@ -5681,7 +5681,8 @@
       var prepared = startPanel("task", task.id, where);
       if (prepared) row.appendChild(prepared);
     }
-    if (open) {
+    // v79: the plan belongs to the opened task; a collapsed task shows only its line.
+    if (open && isOpen) {
       var planBox = planPanel(task, where);
       if (planBox) row.appendChild(planBox);
     }

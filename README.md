@@ -245,6 +245,11 @@ Key dates are called reminders everywhere, and have a view of their own.
 - Every finished run with a result or drafts has "Make a Google Doc from this" and "Make a Google Sheet from
   this". One file per run and kind; nothing is shared.
 
+## Version 79
+
+- A collapsed task shows only its line: the plan panel is drawn inside the opened task and closes with it. Opening
+  the task again shows the plan again.
+
 ## Releasing a change
 
 Raise the number in `index.html` (the `desk-version` tag and the `?v=` on each file) with every change. Browsers keep the old files for up to ten minutes otherwise. The page shows its version at the bottom.
