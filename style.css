@@ -2008,3 +2008,11 @@ form.kd-form, .rem-list > form.kd-form, #list-proj .proj .sect form.kd-form {
 .prow-hold-title { margin: 0; font-weight: 600; font-size: var(--fs-body); }
 @media (max-width: 520px) { #cv-now { order: -3; } }
 .prow.prow-hold { background: var(--surface-quiet); }
+
+/* ---------- v83: calls in their organisation's full colour on Now and Next up (as in the plan); Next up can be a task ---------- */
+#cv-now.next-up.is-call, #cv-next.next-up.is-call { background: var(--org, var(--muted)); border-color: var(--org, var(--muted)); color: var(--on-org); }
+#cv-now.is-call .next-label, #cv-next.is-call .next-label, #cv-now.is-call .next-when, #cv-next.is-call .next-when,
+#cv-now.is-call .next-title, #cv-next.is-call .next-title, #cv-next.is-call .next-label .state, #cv-now.is-call .next-label .state { color: var(--on-org); }
+#cv-now.is-call .next-acts .btn, #cv-next.is-call .next-acts .btn, #cv-next.is-call .next-acts .btn:not(.join), #cv-now.is-call .next-acts .btn:not(.join) { background: var(--on-org); border-color: var(--on-org); color: var(--org, var(--ink)); }
+#cv-now.is-call .next-label .st, #cv-next.is-call .next-label .st { color: var(--on-org); }
+#cv-next.is-call .next-fold { background: var(--surface); color: var(--ink); border-radius: var(--radius-ctl); padding: 4px 10px; }

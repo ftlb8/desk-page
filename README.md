@@ -266,6 +266,13 @@ Key dates are called reminders everywhere, and have a view of their own.
   and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
   Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
 
+## Version 83
+
+- Next up shows whatever comes next, a task or a call, whichever starts first. A task shows its time, length and
+  project with Open; a call keeps Join, Prep brief and your notes. A call that has started shows under Now instead.
+- Calls are drawn in their organisation's full colour on Now and Next up, as they already were in Your plan today.
+- Now on a call also has Prep brief.
+
 ## Version 82
 
 - No task is planned from 12:00 to 13:00 (lunch). Meetings and tasks you fixed at a time may still sit there.

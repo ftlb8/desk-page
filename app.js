@@ -2571,10 +2571,12 @@
       if (!running.slot.fixed) actions.appendChild(pushBtn("Push"));
     } else if (meeting) {
       orgMark(box, meeting.space);
+      box.classList.add("is-call");
       main.appendChild(el("h2", "next-title", meeting.meeting.title || "Meeting"));
       main.appendChild(el("p", "next-when", "Meeting · " + clock(new Date(meeting.start)) + " to " + clock(new Date(meeting.end))));
       var join = httpsLink(meeting.meeting.join_url);
       if (join) actions.appendChild(linkTo(join, "Join", "btn join big"));
+      if (canPrep(meeting.meeting)) actions.appendChild(prepButton(meeting.meeting, now, false));
     } else {
       var next = ((state.plan && state.plan.slots) || []).filter(function (x) { return x.start > now; })[0];
       main.appendChild(el("h2", "next-title", "Nothing is planned right now"));
@@ -8701,18 +8703,25 @@
   }
 
   // v62: the next meeting as one short block: when, its title, Join and Prep brief. A brief you asked for folds below it.
+  // v83: what comes next, a task or a call, whichever starts first. Calls are drawn in their organisation's full colour.
   function renderNextUp(now) {
-    var list = upcomingMeetings(now);
+    var list = upcomingMeetings(now).filter(function (x) { return meetingDate(x).getTime() > now; });
     var box = $("cv-next");
     box.textContent = "";
     box.classList.remove("cv-needs");
     box.className = "tsec cv-block next-up";
+    var slot = ((state.plan && state.plan.slots) || []).filter(function (x) { return x.start > now && inFilter(x.task); })[0];
+    if (slot && (!list.length || slot.start < meetingDate(list[0]).getTime())) {
+      renderNextTask(box, slot, now);
+      return;
+    }
     if (!list.length) {
-      box.appendChild(el("p", "empty next-none", "You have no meetings in the next 7 days."));
+      box.appendChild(el("p", "empty next-none", "Nothing is planned next, and you have no meetings in the next 7 days."));
       return;
     }
     var m = list[0];
     orgMark(box, m.space);
+    box.classList.add("is-call");
     var main = el("div", "next-main");
     var flag = timingFlag(m, now);
     var top = el("p", "next-label");
@@ -8732,6 +8741,28 @@
       var fold = meetingFold(m);
       if (fold) { fold.classList.add("next-fold"); box.appendChild(fold); }
     }
+  }
+
+  // Next up when it is a task: when, the title, how long, and Open.
+  function renderNextTask(box, slot, now) {
+    var t = slot.task;
+    orgMark(box, t.space);
+    var main = el("div", "next-main");
+    var top = el("p", "next-label");
+    top.appendChild(el("span", null, "Next up"));
+    var mins = Math.ceil((slot.start - now) / MINUTE);
+    if (mins > 0 && mins <= 60) top.appendChild(stateText("In " + mins + " min", "soon", "flag flag-2"));
+    main.appendChild(top);
+    main.appendChild(el("h2", "next-title", t.title));
+    var quiet = [planDayLabel(slot.start) + " " + clock(new Date(slot.start)) + " to " + clock(new Date(slot.end)), "task, " + durText((slot.end - slot.start) / MINUTE)];
+    if (slot.parts > 1) quiet.push("part " + slot.part + " of " + slot.parts);
+    var name = projectName(t);
+    if (name) quiet.push(name);
+    main.appendChild(el("p", "next-when", quiet.join(" · ")));
+    box.appendChild(main);
+    var actions = el("div", "actions next-acts");
+    actions.appendChild(button("Open", "btn", function () { goToTask(t); }));
+    box.appendChild(actions);
   }
 
   // Open tasks that are in the Today section, due today or overdue; overdue first, oldest date first.
