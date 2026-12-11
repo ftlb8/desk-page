@@ -122,6 +122,7 @@
     covering: {},     // organisations whose review is being written
     prepping: {},     // meeting ids whose prep brief is being written
     prepErr: {},      // meeting id -> the plain error from the last prep try
+    agenda: {},       // meeting id -> { rows, own, busy, error, preview, done, added, date }: the "Add to the Notion log" box of a prep brief
     starting: {},     // "item:7" / "task:3" while Start is preparing
     startOpen: {},    // starts whose panel you opened
     startAsk: {},     // starts where you are being asked about writing it again
@@ -3389,6 +3390,324 @@
     return box;
   }
 
+  // ---------- Notion log: agenda items from a prep brief (v77) ----------
+  // When a prep brief carries the person's Notion meeting log (p.log), two boxes follow the brief: what the log already says
+  // for this call, and a checklist of things to put on the agenda. Preview asks the notes-agenda function what would be
+  // written and changes nothing; only the Add to Notion button of the preview panel writes. Everything you tick or type is
+  // kept in state.agenda, so a redraw does not lose it.
+
+  var AGENDA_MAX = 200;
+  var AGENDA_CAP = 15;
+  var AGENDA_FAIL = "The Notion log could not be reached. Nothing was added.";
+  var agendaSeq = 0;
+
+  function agendaKey(text) { return String(text).replace(/\s+/g, " ").trim().toLowerCase(); }
+
+  function agendaLogItems(p, st) {
+    return listOf(p.log && p.log.items).filter(function (x) { return typeof x === "string" && x.trim(); }).concat(st.added);
+  }
+
+  // The candidate rows of a brief: what to raise (ticked), then what is still open and what to bring (not ticked), without
+  // anything the log already has, at most AGENDA_CAP.
+  function agendaRows(p, st) {
+    var rows = [];
+    var seen = {};
+    agendaLogItems(p, st).forEach(function (t) { seen[agendaKey(t)] = true; });
+    var take = function (list, kind, on) {
+      listOf(list).forEach(function (x) {
+        var text = x && typeof x.text === "string" ? x.text.trim() : "";
+        if (!text || x.done === true || rows.length >= AGENDA_CAP || seen[agendaKey(text)]) return;
+        seen[agendaKey(text)] = true;
+        rows.push({ id: ++agendaSeq, text: text.slice(0, AGENDA_MAX), on: on, kind: kind, own: false });
+      });
+    };
+    take(p.to_raise, "Raise", true);
+    take(p.follow_ups, "Still open", false);
+    take(p.to_bring, "Bring", false);
+    return rows;
+  }
+
+  // The state of one meeting's box. It is made from the brief the first time, and again when the brief is written anew
+  // (the rows you added yourself stay), but never while a call is on its way.
+  function agendaState(m, p) {
+    var st = state.agenda[m.id];
+    var stamp = String(m.prepped_at || "");
+    if (st && (st.stamp === stamp || st.busy)) return st;
+    if (!st) st = state.agenda[m.id] = { stamp: "", rows: [], own: "", busy: "", error: "", preview: null, done: null, added: [], date: "" };
+    var mine = st.rows.filter(function (r) { return r.own; });
+    st.stamp = stamp;
+    st.preview = null;
+    st.error = "";
+    st.done = null;
+    st.added = [];
+    st.date = "";
+    st.rows = agendaRows(p, st).concat(mine);
+    return st;
+  }
+
+  // The checked rows' texts, trimmed and not empty.
+  function agendaTexts(st) {
+    var ids = [];
+    var texts = [];
+    st.rows.forEach(function (r) {
+      var t = String(r.text).trim().slice(0, AGENDA_MAX);
+      if (r.on && t) { ids.push(r.id); texts.push(t); }
+    });
+    return { ids: ids, texts: texts };
+  }
+
+  function agendaFocus(selector) {
+    var n = onPage(selector);
+    if (n) n.focus({ preventScroll: true });
+  }
+
+  // Step 1: ask what would be written. Read-only.
+  async function agendaPreview(m, st) {
+    var pick = agendaTexts(st);
+    if (st.busy || !pick.texts.length) return;
+    st.busy = "preview";
+    st.error = "";
+    st.done = null;
+    st.preview = null;
+    render();
+    var res;
+    try {
+      res = await sb.functions.invoke("notes-agenda", { body: { meeting_id: m.id, items: pick.texts, mode: "preview" } });
+    } catch (e) {
+      res = { error: e };
+    }
+    var d = res && !res.error ? res.data : null;
+    st.busy = "";
+    if (d && d.ok === true && d.mode === "preview" && Array.isArray(d.will_add)) st.preview = { ids: pick.ids, texts: pick.texts, answer: d };
+    else st.error = (await failureWords(res, AGENDA_FAIL)).words;
+    render();
+    if (st.preview) agendaFocus('[data-agenda-panel="' + m.id + '"]');
+  }
+
+  // Step 2: write exactly what was previewed. Only the button of the preview panel gets here.
+  async function agendaAdd(m, st) {
+    var pv = st.preview;
+    if (!pv || st.busy || !pv.answer.will_add.length) return;
+    st.busy = "add";
+    st.error = "";
+    render();
+    var res;
+    try {
+      res = await sb.functions.invoke("notes-agenda", { body: { meeting_id: m.id, items: pv.texts, mode: "add" } }); // NOTION ADD CALL
+    } catch (e) {
+      res = { error: e };
+    }
+    var d = res && !res.error ? res.data : null;
+    st.busy = "";
+    if (d && d.ok === true && d.mode === "add" && typeof d.added === "number") {
+      var gone = {};
+      pv.ids.forEach(function (id) { gone[id] = true; });
+      st.rows = st.rows.filter(function (r) { return !gone[r.id]; });
+      st.added = st.added.concat(pv.answer.will_add.filter(function (x) { return typeof x === "string"; }));
+      if (typeof d.entry_date === "string" && d.entry_date) st.date = d.entry_date;
+      st.done = { n: d.added, url: agendaUrl(d.url), verified: d.verified !== false };
+      st.preview = null;
+    } else {
+      st.error = (await failureWords(res, AGENDA_FAIL)).words;
+    }
+    render();
+  }
+
+  function agendaUrl(url) {
+    var href = typeof url === "string" ? httpsLink(url) : null;
+    return href && href.indexOf("https://") === 0 ? href : null;
+  }
+
+  function agendaList(texts) {
+    return prepList(texts.map(function (t) { return { text: t }; }), false);
+  }
+
+  // "In your Notion log": the log of the person, and what is already written there for this call.
+  function agendaLogBox(p, st) {
+    var log = p.log;
+    var box = el("div", "sect agenda-log");
+    box.appendChild(el("p", "sect-label", "In your Notion log"));
+    var name = typeof log.label === "string" && log.label.trim() ? log.label.trim() : "Notion log";
+    var href = agendaUrl(log.url);
+    var line = el("p", "agenda-name");
+    if (href) line.appendChild(linkTo(href, name, "agenda-link")); else line.textContent = name;
+    box.appendChild(line);
+    var items = agendaLogItems(p, st);
+    var day = st.date || (typeof log.date === "string" ? log.date : "");
+    if ((log.exists === true || st.added.length) && items.length) {
+      box.appendChild(el("p", "fine agenda-had", "Already written for this call (" + (meetingDay(day) || day) + "):"));
+      box.appendChild(agendaList(items));
+    } else if (log.exists === true || st.added.length) {
+      box.appendChild(el("p", "fine agenda-had", "There is an entry for this call, with nothing written in it yet."));
+    } else {
+      box.appendChild(el("p", "fine agenda-had", "No entry for this call yet."));
+    }
+    return box;
+  }
+
+  // The panel between Preview and Add: where the items would go, what would be added, what is left out.
+  function agendaPanel(m, st) {
+    var a = st.preview.answer;
+    var adding = st.busy === "add";
+    var box = el("div", "send-box agenda-panel");
+    box.setAttribute("data-agenda-panel", String(m.id));
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "What would be added to the Notion log");
+    box.tabIndex = -1;
+    var name = a.target && typeof a.target.label === "string" && a.target.label ? a.target.label : "your Notion log";
+    var day = typeof a.entry_date === "string" ? (meetingDay(a.entry_date) || a.entry_date) : "";
+    var willAdd = a.will_add.filter(function (x) { return typeof x === "string" && x; });
+    var skipped = listOf(a.skipped).filter(function (x) { return typeof x === "string" && x; });
+    var ask;
+    if (!willAdd.length) ask = "Everything you chose is already in the log.";
+    else if (a.where === "new_entry") ask = "A new entry for " + day + " will be created at the top of " + name + ".";
+    else if (a.where === "existing_entry") ask = "These will be added to the entry for " + day + " in " + name + ".";
+    else ask = "These will be added to " + name + ".";
+    box.appendChild(el("p", "send-ask", ask));
+    if (willAdd.length) {
+      box.appendChild(el("p", "fine agenda-head", "Will be added:"));
+      box.appendChild(agendaList(willAdd));
+    }
+    if (skipped.length) {
+      box.appendChild(el("p", "fine agenda-head", "Already there, left out:"));
+      box.appendChild(agendaList(skipped));
+    }
+    if (typeof a.note === "string" && a.note.trim()) box.appendChild(el("p", "fine agenda-note", a.note.trim()));
+    var foot = el("div", "actions");
+    if (willAdd.length) {
+      var go = button(adding ? "Adding..." : "Add to Notion", "primary", function () { agendaAdd(m, st); });
+      go.disabled = adding;
+      foot.appendChild(go);
+    }
+    var cancel = button(willAdd.length ? "Cancel" : "Close", "btn subtle", function () { st.preview = null; st.error = ""; render(); });
+    cancel.disabled = adding;
+    foot.appendChild(cancel);
+    box.appendChild(foot);
+    return box;
+  }
+
+  // "Add to the Notion log": the checklist, your own line, Preview, and the panel, the working line, the error or the result.
+  function agendaAddBox(m, p, st) {
+    var box = el("div", "ins-box agenda-add");
+    box.setAttribute("data-agenda", String(m.id));
+    box.appendChild(el("p", "sect-label", "Add to the Notion log"));
+    var busy = !!st.busy;
+    var previewBtn = null;
+    // Any change to the rows throws away a preview, a result or an error; the Preview button follows what is ticked.
+    var changed = function () {
+      if (st.preview || st.done || st.error) {
+        st.preview = null;
+        st.done = null;
+        st.error = "";
+        render();
+      } else if (previewBtn) {
+        previewBtn.disabled = !agendaTexts(st).texts.length;
+      }
+    };
+    if (st.rows.length) {
+      box.appendChild(el("p", "fine agenda-hint", "Tick what you want on the agenda for this call and reword any line. Nothing goes to Notion until you press Add to Notion."));
+      var ul = el("ul", "agenda-list");
+      st.rows.forEach(function (r, i) {
+        var li = el("li", "agenda-row");
+        var tickBox = el("label", "agenda-tick");
+        var tick = document.createElement("input");
+        tick.type = "checkbox";
+        tick.checked = r.on;
+        tick.disabled = busy;
+        tick.setAttribute("aria-label", "Include item " + (i + 1) + " (" + r.kind + ")");
+        tick.setAttribute("data-keep", "agenda-tick-" + r.id);
+        tick.addEventListener("change", function () { r.on = tick.checked; changed(); });
+        tickBox.appendChild(tick);
+        li.appendChild(tickBox);
+        var input = document.createElement("input");
+        input.type = "text";
+        input.value = r.text;
+        input.maxLength = AGENDA_MAX;
+        input.readOnly = busy;
+        input.autocomplete = "off";
+        input.setAttribute("aria-label", "Text of item " + (i + 1) + " (" + r.kind + ")");
+        input.setAttribute("data-keep", "agenda-text-" + r.id);
+        input.addEventListener("input", function () { r.text = input.value; changed(); });
+        li.appendChild(input);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+    } else {
+      box.appendChild(el("p", "fine agenda-hint", "Nothing in this brief is missing from the log. You can add your own line below."));
+    }
+    var form = el("form", "ins-form agenda-own");
+    var ownId = "agenda-own-" + m.id;
+    var lab = el("label", "upd-label", "Add your own");
+    lab.setAttribute("for", ownId);
+    form.appendChild(lab);
+    var line = el("div", "ins-line");
+    var own = document.createElement("input");
+    own.type = "text";
+    own.id = ownId;
+    own.setAttribute("data-keep", ownId);
+    own.autocomplete = "off";
+    own.maxLength = AGENDA_MAX;
+    own.value = st.own;
+    own.readOnly = busy;
+    own.addEventListener("input", function () { st.own = own.value; });
+    var addOwn = el("button", "btn", "Add");
+    addOwn.type = "submit";
+    addOwn.disabled = busy;
+    line.appendChild(own);
+    line.appendChild(addOwn);
+    form.appendChild(line);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var text = st.own.trim().slice(0, AGENDA_MAX);
+      if (!text || st.busy) return;
+      var same = st.rows.filter(function (r) { return agendaKey(r.text) === agendaKey(text); })[0];
+      if (same) same.on = true; else st.rows.push({ id: ++agendaSeq, text: text, on: true, kind: "Your own", own: true });
+      st.own = "";
+      st.preview = null;
+      st.done = null;
+      st.error = "";
+      render();
+      agendaFocus("#" + ownId);
+    });
+    box.appendChild(form);
+    var foot = el("div", "actions");
+    previewBtn = button(st.busy === "preview" ? "Checking..." : "Preview", "btn", function () { agendaPreview(m, st); });
+    previewBtn.disabled = busy || !agendaTexts(st).texts.length;
+    foot.appendChild(previewBtn);
+    box.appendChild(foot);
+    if (st.busy) {
+      var wait = el("p", "run-busy prep-busy", st.busy === "add" ? "Adding to your Notion log..." : "Reading your Notion log...");
+      wait.setAttribute("role", "status");
+      box.appendChild(wait);
+    }
+    if (st.error) {
+      var bad = el("p", "error agenda-error", st.error);
+      bad.setAttribute("role", "alert");
+      box.appendChild(bad);
+    }
+    if (st.preview) box.appendChild(agendaPanel(m, st));
+    if (st.done) {
+      var done = el("div", "agenda-done");
+      done.setAttribute("role", "status");
+      var said = el("p", "send-sent", "Added " + st.done.n + " to your Notion log.");
+      if (st.done.url) {
+        said.appendChild(document.createTextNode(" "));
+        said.appendChild(linkTo(st.done.url, "Open the log", "agenda-link"));
+      }
+      done.appendChild(said);
+      if (!st.done.verified) done.appendChild(el("p", "fine", "The Desk could not confirm the items are on the page. Check the log."));
+      box.appendChild(done);
+    }
+    return box;
+  }
+
+  // The two boxes, or nothing when the brief has no Notion log.
+  function agendaBoxes(m, p) {
+    if (!p.log || typeof p.log !== "object" || Array.isArray(p.log)) return [];
+    var st = agendaState(m, p);
+    return [agendaLogBox(p, st), agendaAddBox(m, p, st)];
+  }
+
   function prepBlock(m) {
     var p = prepOf(m);
     var busy = !!state.prepping[m.id];
@@ -3430,9 +3749,18 @@
     var ask = listOf(p.questions).filter(function (x) { return typeof x === "string" && x; });
     if (ask.length) section("Ask", prepList(ask.map(function (x) { return { text: x }; }), false));
     var read = listOf(p.read).filter(function (x) { return x && x.label; }).map(function (x) {
-      return { text: x.label + (x.date ? " (" + (meetingDay(x.date) || x.date) + ")" : "") };
+      return { text: x.label, when: x.date ? " (" + (meetingDay(x.date) || x.date) + ")" : "", url: agendaUrl(x.url) };
     });
-    if (read.length) box.appendChild(el("p", "att-quiet prep-read", "Read for this: " + read.map(function (x) { return x.text; }).join("; ")));
+    if (read.length) {
+      var readLine = el("p", "att-quiet prep-read", "Read for this: ");
+      read.forEach(function (x, i) {
+        if (i) readLine.appendChild(document.createTextNode("; "));
+        if (x.url) readLine.appendChild(linkTo(x.url, x.text, "prep-read-link")); else readLine.appendChild(document.createTextNode(x.text));
+        if (x.when) readLine.appendChild(document.createTextNode(x.when));
+      });
+      box.appendChild(readLine);
+    }
+    agendaBoxes(m, p).forEach(function (node) { box.appendChild(node); });
     var foot = el("div", "cv-written");
     var when = m.prepped_at ? noteDate(m.prepped_at) : "";
     if (when) foot.appendChild(el("span", null, "Written " + when));

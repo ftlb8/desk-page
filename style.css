@@ -603,6 +603,40 @@ code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ba
 .prep-why { margin-left: 6px; }
 .prep-read { margin: 12px 0 0; overflow-wrap: anywhere; }
 .prep .cv-written { margin-top: 12px; }
+/* v77: the Notion log boxes of a prep brief: In your Notion log (a .sect box) and Add to the Notion log (the tinted box) */
+.prep .sect, .prep .ins-box { margin: 12px 0 0; min-width: 0; }
+.prep .sect { padding: 12px 14px; background: var(--section-bg); border: 1px solid var(--open-line); border-radius: 8px; }
+.prep .ins-box { padding: 12px 14px; background: var(--tell-bg); border: 1px solid var(--tell-line); border-radius: 8px; }
+.prep .sect-label { display: block; margin: 0 0 8px; font-size: 11px; line-height: 1.3; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.prep .ins-box > .sect-label { color: var(--accent); }
+.prep .sect > * + *, .prep .ins-box > * + * { margin-top: 8px; }
+.prep .sect > .sect-label, .prep .ins-box > .sect-label { margin-top: 0; }
+.agenda-name { margin: 0; overflow-wrap: anywhere; }
+.agenda-link, .prep-read-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.agenda-had, .agenda-hint, .agenda-head, .agenda-note { margin: 0; overflow-wrap: anywhere; }
+.agenda-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.agenda-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agenda-tick { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 36px; }
+.agenda-tick input { width: 18px; height: 18px; margin: 0; }
+.agenda-row input[type="text"], .agenda-own input[type="text"] {
+  flex: 1 1 0; width: 0; min-width: 0; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--surface);
+}
+.agenda-own .ins-line { margin-top: 0; }
+.agenda-own .upd-label { margin-top: 4px; }
+.agenda-panel { margin-top: 8px; }
+.agenda-panel .fine { margin: 8px 0 0; }
+.agenda-panel .prep-list { margin-top: 4px; }
+.agenda-panel .actions { margin-top: 12px; }
+.agenda-done .send-sent { margin: 0; }
+.agenda-done .fine { margin: 4px 0 0; }
+.agenda-error { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .agenda-tick { min-width: 44px; min-height: 44px; }
+  .agenda-row input[type="text"], .agenda-own input[type="text"] { min-height: 44px; font-size: 16px; }
+  .agenda-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .prep .agenda-add .actions .btn, .prep .agenda-add .actions .primary, .prep .agenda-add .ins-line .btn { min-height: 44px; }
+  .prep .agenda-add .agenda-panel .actions .btn, .prep .agenda-add .agenda-panel .actions .primary { flex: 1 1 100%; justify-content: center; }
+}
 .cv-written { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: var(--fs-quiet); color: var(--muted); }
 .note-form.cv-pad { margin: 0; }
 #cv-note .note-form textarea { min-height: 56px; }
