@@ -266,6 +266,11 @@ Key dates are called reminders everywhere, and have a view of their own.
   and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
   Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
 
+## Version 84
+
+- An email with a deadline now shows its due date on the Inbox row, as promises already did. Mail the Desk marks
+  as high stakes (a funder's grant report, payments at risk) shows the date in the loud colour even before it is late.
+
 ## Version 83
 
 - Next up shows whatever comes next, a task or a call, whichever starts first. A task shows its time, length and

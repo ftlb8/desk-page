@@ -943,13 +943,13 @@
     rowSub(r, sub);
 
     // State: what needs you is loud; FYI, later and closed are quiet.
-    var due = promise ? dueLabel(item.due_on) : null;
+    var due = dueLabel(item.due_on); // promises, and email with a deadline (funder reports and other high-stakes mail)
     if (kind === "closed") {
       r.state.appendChild(stateText(closedHow(item), "quiet", "reason"));
     } else if (kind === "later") {
       r.state.appendChild(stateText("Back " + until(item.snooze_until), "quiet", "reason"));
     } else {
-      if (due) r.state.appendChild(stateText(due.text, due.late ? "now" : "", "flag flag-" + (due.late ? 3 : 2)));
+      if (due) { var loud = due.late || item.urgency === 3; r.state.appendChild(stateText(due.text, loud ? "now" : "", "flag flag-" + (loud ? 3 : 2))); }
       else if ((kind === "waiting" || kind === "look") && item.urgency >= 2) {
         r.state.appendChild(stateText(item.urgency === 3 ? "Today" : "Soon", item.urgency === 3 ? "now" : "soon", "flag flag-" + item.urgency));
       }
