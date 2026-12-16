@@ -129,10 +129,10 @@
     return pieces.map(function (p) { return { start: p.start, end: p.end }; });
   }
 
-  // The day a task is ranked by: its due date. A task without one stands in as four days from now, so tasks
-  // without a date rank together, the oldest first; urgent counts as today.
+  // The day a task is ranked by: its due date; urgent counts as today. A task without a date ranks after every
+  // task that has one (the oldest first), so it only gets the time that dated tasks leave.
   function rankDay(task, today) {
-    var day = task.due_on || dayKey(addDays(today, 4));
+    var day = task.due_on || "9999-12-31";
     var t = dayKey(today);
     return task.urgent && day > t ? t : day;
   }
@@ -239,11 +239,12 @@
       put(t, pieces, { block: inBlock(t) });
     });
 
-    // 2. The protected block: the first block_minutes of each working day's free time, for the block project.
+    // 2. The protected block: the first block_minutes of each working day's free time, kept for the block project.
+    // Time in it that no block task uses stays free for anything.
     var blockTasks = s.block_minutes > 0 ? auto.filter(inBlock).sort(byRank) : [];
     var general = auto.filter(function (t) { return blockTasks.indexOf(t) === -1; });
+    var reserve = [];
     if (blockTasks.length) {
-      var reserve = [];
       days.forEach(function (d0) {
         var left = s.block_minutes * MIN;
         var i;
@@ -262,27 +263,54 @@
           left -= use;
         }
       });
-      blockTasks.forEach(function (t) {
-        var notBefore = t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0;
-        var copy = reserve.map(function (r) { return { start: r.start, end: r.end, day: r.day }; });
-        var pieces = take(copy, minutesOf(t), notBefore, false, 0);
-        var late = pieces && t.due_on && pieces[pieces.length - 1].end > endOfWorkDay(t.due_on, s);
-        // A block task that would miss its date in the block is placed with everything else instead.
-        if (!pieces || late) { general.push(t); return; }
-        reserve = copy;
-        free = subtract(free, pieces.map(padded));
-        put(t, pieces, { block: true });
-      });
+    }
+    function notBeforeOf(t) { return t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0; }
+    function lateFor(t, pieces) { return !!(pieces && t.due_on && pieces[pieces.length - 1].end > endOfWorkDay(t.due_on, s)); }
+    // Places a block task in the block; returns false when it does not fit there by its date.
+    function inReserve(t) {
+      var copy = reserve.map(function (r) { return { start: r.start, end: r.end, day: r.day }; });
+      var pieces = take(copy, minutesOf(t), notBeforeOf(t), false, 0);
+      if (!pieces || lateFor(t, pieces)) return false;
+      reserve = copy;
+      free = subtract(free, pieces.map(padded));
+      put(t, pieces, { block: true });
+      return true;
+    }
+    // Takes the earliest free time from `pool` (a copy is used; nothing changes).
+    function tryIn(pool, t) {
+      var copy = pool.map(function (x) { return { start: x.start, end: x.end, day: x.day, first: x.first }; });
+      var m = minutesOf(t);
+      return take(copy, m, notBeforeOf(t), m <= WHOLE, gap) || (m <= WHOLE ? null : take(copy, m, notBeforeOf(t), true, gap));
+    }
+    function place(t, useReserve) {
+      // Outside the block, with the break kept next to it.
+      var pieces = tryIn(subtract(free, reserve.map(padded)), t);
+      if (useReserve === "late") {
+        // A dated task that would miss its date outside the block may use block time no block task has taken.
+        if ((!pieces || lateFor(t, pieces)) && reserve.length) {
+          var withBlock = tryIn(free, t);
+          if (withBlock && (!pieces || !lateFor(t, withBlock))) pieces = withBlock;
+        }
+      }
+      if (!pieces) { unplaced.push(t); if (t.due_on) risk[t.id] = t.deadline_hard ? "hard" : "soft"; return; }
+      free = subtract(free, pieces.map(padded));
+      reserve = subtract(reserve, pieces.map(padded));
+      put(t, pieces, { block: inBlock(t) });
     }
 
-    // 3. Everything else, most pressing first, each in the earliest free time that holds it.
-    general.sort(byRank).forEach(function (t) {
-      var notBefore = t.start_on ? new Date(t.start_on + "T00:00:00").getTime() : 0;
-      var m = minutesOf(t);
-      var pieces = take(free, m, notBefore, m <= WHOLE, gap) || (m <= WHOLE ? null : take(free, m, notBefore, true, gap));
-      if (!pieces) { unplaced.push(t); if (t.due_on) risk[t.id] = t.deadline_hard ? "hard" : "soft"; return; }
-      put(t, pieces, { block: inBlock(t) });
+    // 3. Tasks with a due date, soonest date first, whether in the block project or not: a block task takes the block,
+    // or ordinary time when the block would make it miss its date; any other task takes the earliest free time
+    // outside the block, or block time that is still free when that is what keeps it on time.
+    // 4. Tasks without a date come only after all of these, so they fill what is left: block tasks in the block
+    // time still free, then everything else.
+    blockTasks.concat(general).filter(function (t) { return !!t.due_on; }).sort(byRank).forEach(function (t) {
+      if (blockTasks.indexOf(t) !== -1 && inReserve(t)) return;
+      place(t, "late");
     });
+    var undated = [];
+    blockTasks.filter(function (t) { return !t.due_on; }).forEach(function (t) { if (!inReserve(t)) undated.push(t); });
+    reserve = [];
+    undated.concat(general.filter(function (t) { return !t.due_on; })).sort(byRank).forEach(function (t) { place(t, "never"); });
 
     slots.sort(function (a, b) { return a.start - b.start; });
     var when = {};

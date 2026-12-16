@@ -266,6 +266,13 @@ Key dates are called reminders everywhere, and have a view of their own.
   and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
   Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
 
+## Version 85
+
+- The planner now places every task that has a due date before any task without one, soonest date first. Tasks
+  without a date only get the time that is left, so they no longer take a slot a dated task needs to be on time.
+- The protected block works the same way: a Compliance task with a date takes the block before one without, and a
+  dated task from another project may use block time when that is what keeps it on time.
+
 ## Version 84
 
 - An email with a deadline now shows its due date on the Inbox row, as promises already did. Mail the Desk marks
