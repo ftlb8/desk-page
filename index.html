@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="light dark">
   <!-- Raise this number, here and on the seven files below, with every change, so browsers fetch the new files. -->
-  <meta name="desk-version" content="85">
+  <meta name="desk-version" content="86">
   <!-- The page may only load its own files and talk to the Desk's Supabase project. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://sqkstllfyaqrkillnplq.supabase.co wss://sqkstllfyaqrkillnplq.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Desk</title>
@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">
-  <script src="theme.js?v=85"></script>
-  <link rel="stylesheet" href="style.css?v=85">
+  <script src="theme.js?v=86"></script>
+  <link rel="stylesheet" href="style.css?v=86">
 </head>
 <body>
   <main id="signin" class="signin" hidden>
@@ -29,6 +29,13 @@
       <input id="password" name="password" type="password" autocomplete="current-password" required>
       <button type="submit" class="primary">Sign in</button>
       <p id="signin-error" class="error" role="alert" hidden></p>
+    </form>
+    <form id="code-form" autocomplete="off" hidden>
+      <label for="code">Code from your authenticator app</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+      <button id="code-go" type="submit" class="primary">Continue</button>
+      <button id="code-back" type="button" class="quiet">Sign in again</button>
+      <p id="code-error" class="error" role="alert" hidden></p>
     </form>
   </main>
 
@@ -208,6 +215,7 @@
       <button id="alerts-state" type="button" class="quiet">Alerts</button>
       <button id="chime-state" type="button" class="quiet">Chime: on</button>
       <button id="theme" type="button" class="quiet">Theme: Auto</button>
+      <button id="step-open" type="button" class="quiet">Second sign-in step</button>
       <button id="signout" type="button" class="quiet">Sign out</button>
     </footer>
 
@@ -215,6 +223,33 @@
       <span id="toast-text"></span>
       <button id="toast-undo" type="button" class="quiet">Undo</button>
     </div>
+
+    <dialog id="step-dialog" class="task-dialog" aria-labelledby="sd-heading">
+      <form id="sd-form" method="dialog" autocomplete="off">
+        <header class="dlg-head">
+          <h2 id="sd-heading">Second sign-in step</h2>
+          <button id="sd-close" type="button" class="dlg-close" aria-label="Close">×</button>
+        </header>
+        <div class="dlg-body">
+          <p id="sd-state"></p>
+          <div id="sd-list"></div>
+          <div id="sd-setup" hidden>
+            <p>Scan this with your authenticator app. On this phone, open the app or copy the key into it instead.</p>
+            <img id="sd-qr" class="sd-qr" alt="Code to scan with your authenticator app" width="192" height="192">
+            <p><a id="sd-link">Open my authenticator app</a></p>
+            <label for="sd-key">Setup key</label>
+            <input id="sd-key" type="text" readonly>
+            <label for="sd-code">The 6-digit code the app shows</label>
+            <input id="sd-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+          </div>
+          <p id="sd-error" class="error" role="alert" hidden></p>
+        </div>
+        <div class="dlg-foot td-actions">
+          <button id="sd-go" type="submit" class="primary">Set up</button>
+          <button id="sd-cancel" type="button" class="btn subtle">Close</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="plan-dialog" class="task-dialog" aria-labelledby="pd-heading">
       <form id="pd-form" method="dialog" autocomplete="off">
@@ -377,10 +412,10 @@
     </dialog>
   </div>
 
-  <script src="vendor/supabase-2.119.0.js?v=85"></script>
-  <script src="config.js?v=85"></script>
-  <script src="format.js?v=85"></script>
-  <script src="plan.js?v=85"></script>
-  <script src="app.js?v=85"></script>
+  <script src="vendor/supabase-2.119.0.js?v=86"></script>
+  <script src="config.js?v=86"></script>
+  <script src="format.js?v=86"></script>
+  <script src="plan.js?v=86"></script>
+  <script src="app.js?v=86"></script>
 </body>
 </html>

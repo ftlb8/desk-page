@@ -266,6 +266,13 @@ Key dates are called reminders everywhere, and have a view of their own.
   and Bring, your own lines, Preview, and Add to Notion). Preview and Add call the `notes-agenda` function; only the
   Add to Notion button of the preview panel writes. Items in "Read for this" link to their page when they have an address.
 
+## Version 86
+
+- The Desk can ask for a second step when you sign in: a 6-digit code from an authenticator app. It is off until you
+  add an app under "Second sign-in step" at the bottom of the page. Add a second app as a spare.
+- Once it is on, the database and the functions refuse a session that has only given the password. Devices that were
+  already signed in are asked for the code.
+
 ## Version 85
 
 - The planner now places every task that has a due date before any task without one, soonest date first. Tasks

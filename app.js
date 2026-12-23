@@ -11619,7 +11619,7 @@
       state.items = items;
 
       // The owner can always see the two workspace rows; nobody else can see any.
-      if (!(results[2].data || []).length) notice("This sign-in does not have access to the Desk.", true);
+      if (!(results[2].data || []).length) { notice("This sign-in does not have access to the Desk.", true); recheckStep(); }
       else if (state.noticeFromLoad) notice("");
       render();
       $("updated").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " · version " + VERSION;
@@ -11923,6 +11923,195 @@
 
   $("signout").addEventListener("click", function () { sb.auth.signOut(); });
 
+  // ---------- Second sign-in step ----------
+  // A code from an authenticator app, asked for after the password once you have added an app. The database and
+  // the functions refuse a session that has not given it, so this part only asks; it guards nothing by itself.
+
+  function plainCode(id) { return $(id).value.replace(/\D/g, ""); }
+
+  function sayProblem(id, text) {
+    $(id).textContent = text || "";
+    $(id).hidden = !text;
+  }
+
+  function codeProblem(error) {
+    var why = error && error.message ? String(error.message) : "unknown error";
+    return /invalid totp|invalid.*code|mfa_verification_failed/i.test(why + " " + (error && error.code))
+      ? "That code did not work. Wait for the next one and try again."
+      : "Could not check the code: " + why;
+  }
+
+  // True when you have an authenticator app and this session has only given the password.
+  async function codeNeeded() {
+    var res = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    return !res.error && res.data.nextLevel === "aal2" && res.data.currentLevel !== "aal2";
+  }
+
+  function showCodeForm(on) {
+    if ($("code-form").hidden === !on) return; // already so: leave what you are typing alone
+    $("signin-form").hidden = on;
+    $("code-form").hidden = !on;
+    $("code").value = "";
+    sayProblem("code-error", "");
+    if (on) { show(false); $("code").focus(); }
+  }
+
+  // Nothing readable: an app may have been added on another device since this page signed in. Renewing the
+  // session brings the current answer; the reload then starts at the code. Tried once per page load.
+  var stepRechecked = false;
+  async function recheckStep() {
+    if (stepRechecked) return;
+    stepRechecked = true;
+    var res = await sb.auth.refreshSession();
+    if (res.error) { sb.auth.signOut({ scope: "local" }); return; }
+    if (await codeNeeded()) location.reload();
+  }
+
+  // Tries the code against each app you added: any of them opens the Desk.
+  async function tryCode(code) {
+    var res = await sb.auth.mfa.listFactors();
+    if (res.error) return res.error;
+    var apps = res.data.totp;
+    var problem = { message: "no authenticator app was found on this account" };
+    for (var i = 0; i < apps.length; i++) {
+      var done = await sb.auth.mfa.challengeAndVerify({ factorId: apps[i].id, code: code });
+      if (!done.error) return null;
+      problem = done.error;
+    }
+    return problem;
+  }
+
+  $("code-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    var code = plainCode("code");
+    if (code.length !== 6) { sayProblem("code-error", "The code has 6 digits."); return; }
+    sayProblem("code-error", "");
+    $("code-go").disabled = true;
+    var problem = await tryCode(code);
+    $("code-go").disabled = false;
+    $("code").value = "";
+    if (problem) { sayProblem("code-error", codeProblem(problem)); $("code").focus(); return; }
+    enter();
+  });
+
+  $("code-back").addEventListener("click", function () { sb.auth.signOut({ scope: "local" }); });
+
+  // The window behind "Second sign-in step" at the bottom of the page.
+  var step = { apps: [], fresh: null, ask: null, busy: false };
+
+  function drawStep() {
+    var on = step.apps.length > 0;
+    $("sd-state").textContent = step.fresh ? ""
+      : on ? "On. The Desk asks for a code after your password."
+        + (step.apps.length === 1 ? " Add a second app as a spare, so a lost phone does not lock you out." : "")
+      : "Off. Your password alone opens the Desk.";
+    var list = $("sd-list");
+    list.textContent = "";
+    if (!step.fresh) step.apps.forEach(function (app) {
+      var row = el("div", "sd-row");
+      row.appendChild(el("span", null, "App added " + new Date(app.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })));
+      var sure = step.ask === app.id;
+      var b = el("button", "quiet", sure ? (step.apps.length === 1 ? "Yes, turn the step off" : "Yes, remove it") : "Remove");
+      b.type = "button";
+      b.disabled = step.busy;
+      b.addEventListener("click", function () {
+        if (!sure) { step.ask = app.id; drawStep(); return; }
+        removeApp(app.id);
+      });
+      row.appendChild(b);
+      list.appendChild(row);
+    });
+    $("sd-setup").hidden = !step.fresh;
+    $("sd-go").textContent = step.fresh ? "Turn it on" : on ? "Add a spare app" : "Set up";
+    $("sd-go").disabled = step.busy;
+    $("sd-cancel").textContent = step.fresh ? "Cancel" : "Close";
+  }
+
+  // The setup key stays on the page only while you are setting up.
+  function dropFresh() {
+    step.fresh = null;
+    $("sd-qr").removeAttribute("src");
+    $("sd-link").removeAttribute("href");
+    $("sd-key").value = "";
+    $("sd-code").value = "";
+  }
+
+  async function readApps() {
+    var res = await sb.auth.mfa.listFactors();
+    if (res.error) { sayProblem("sd-error", "Could not read your apps: " + res.error.message); return null; }
+    step.apps = res.data.totp;
+    return res.data.all;
+  }
+
+  async function removeApp(id) {
+    step.busy = true;
+    drawStep();
+    var res = await sb.auth.mfa.unenroll({ factorId: id });
+    if (!res.error) await sb.auth.refreshSession();
+    step.busy = false;
+    step.ask = null;
+    sayProblem("sd-error", res.error ? "Could not remove it: " + res.error.message : "");
+    await readApps();
+    drawStep();
+  }
+
+  async function startSetup() {
+    var all = await readApps();
+    if (!all) return;
+    // A setup you left half way leaves an app that was never confirmed: clear it first.
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].status !== "verified") await sb.auth.mfa.unenroll({ factorId: all[i].id });
+    }
+    var res = await sb.auth.mfa.enroll({ factorType: "totp", issuer: "Desk", friendlyName: "Desk " + new Date().toISOString() });
+    if (res.error) { sayProblem("sd-error", "Could not start: " + res.error.message); return; }
+    step.fresh = res.data.id;
+    var svg = res.data.totp.qr_code.replace(/^data:image\/svg\+xml;utf-8,/, "");
+    $("sd-qr").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    if (/^otpauth:/.test(res.data.totp.uri || "")) $("sd-link").href = res.data.totp.uri;
+    $("sd-key").value = res.data.totp.secret;
+  }
+
+  async function finishSetup() {
+    var code = plainCode("sd-code");
+    if (code.length !== 6) { sayProblem("sd-error", "The code has 6 digits."); return; }
+    var res = await sb.auth.mfa.challengeAndVerify({ factorId: step.fresh, code: code });
+    if (res.error) { $("sd-code").value = ""; sayProblem("sd-error", codeProblem(res.error)); return; }
+    dropFresh();
+    await readApps();
+    listen();
+    load();
+    toast("The second step is on");
+  }
+
+  $("step-open").addEventListener("click", async function () {
+    dropFresh();
+    step.ask = null;
+    step.apps = [];
+    sayProblem("sd-error", "");
+    var all = await readApps();
+    drawStep();
+    if (!all) { $("sd-state").textContent = ""; $("sd-go").disabled = true; }
+    $("step-dialog").showModal();
+  });
+
+  $("sd-form").addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (step.busy) return;
+    sayProblem("sd-error", "");
+    step.busy = true;
+    step.ask = null;
+    drawStep();
+    if (step.fresh) await finishSetup(); else await startSetup();
+    step.busy = false;
+    drawStep();
+    if (step.fresh) $("sd-code").focus();
+  });
+
+  $("sd-key").addEventListener("focus", function () { $("sd-key").select(); });
+  $("sd-close").addEventListener("click", function () { $("step-dialog").close(); });
+  $("sd-cancel").addEventListener("click", function () { $("step-dialog").close(); });
+  $("step-dialog").addEventListener("close", dropFresh);
+
   $("task-form").addEventListener("submit", async function (event) {
     event.preventDefault();
     var text = $("task-title").value.trim();
@@ -12081,17 +12270,34 @@
   startVisit();
   startLooked();
   var started = false;
+  // Opens the Desk for a signed-in session, or asks for the code first.
+  var entering = false;
+  async function enter() {
+    if (started || entering) return;
+    entering = true;
+    var ask = await codeNeeded();
+    entering = false;
+    if (started || !signedIn) return;
+    if (ask) { showCodeForm(true); return; }
+    started = true;
+    showCodeForm(false);
+    show(true);
+    refreshAlertsButton();
+    load();
+    listen();
+  }
+
+  var signedIn = false;
   sb.auth.onAuthStateChange(function (_event, session) {
+    signedIn = !!session;
     // Supabase asks that no other Supabase call is made inside this callback, so defer.
     setTimeout(function () {
       if (session && !started) {
-        started = true;
-        show(true);
-        refreshAlertsButton();
-        load();
-        listen();
+        enter();
       } else if (!session) {
         started = false;
+        showCodeForm(false);
+        if ($("step-dialog").open) $("step-dialog").close();
         if (state.channel) { sb.removeChannel(state.channel); state.channel = null; }
         state.items = [];
         state.meetings = [];

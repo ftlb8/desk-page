@@ -217,6 +217,9 @@ button { cursor: pointer; }
 .signin label { display: block; font-size: var(--fs-quiet); color: var(--muted); margin: 12px 0 4px; }
 .signin input { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-ctl); background: var(--surface); }
 .signin button { width: 100%; margin-top: 24px; }
+.signin button.quiet { min-height: 40px; margin-top: 8px; }
+.sd-qr { display: block; width: 192px; height: 192px; margin: 12px 0; padding: 8px; background: #fff; border-radius: var(--radius-ctl); }
+.sd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; border-bottom: 1px solid var(--line); }
 
 .topbar {
   position: sticky; top: 0; z-index: 2;
